@@ -66,6 +66,7 @@ export default function NabrahApp() {
 
   useEffect(() => {
     if (!sb) return;
+    if (!sb) return;
     sb.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
       if (u) { setUid(u.id); loadData(u.id, u.email, u.user_metadata?.full_name).finally(() => setLoading(false)); }
@@ -81,12 +82,14 @@ export default function NabrahApp() {
   async function addPost(e: React.FormEvent) {
     if (!sb) return;
     if (!sb) return;
+    if (!sb) return;
     e.preventDefault();
     if (!uid || !postText.trim()) return;
     await sb.from("posts").insert({ user_id: uid, content: postText.trim(), image_url: postImg.trim() || null });
     setPostText(""); setPostImg(""); setShowPostBox(false); loadData(uid);
   }
   async function addStory(e: React.FormEvent) {
+    if (!sb) return;
     if (!sb) return;
     if (!sb) return;
     e.preventDefault();
@@ -97,12 +100,14 @@ export default function NabrahApp() {
   async function toggleLike(p: any) {
     if (!sb) return;
     if (!sb) return;
+    if (!sb) return;
     if (!uid) return;
     if (p.liked) await sb.from("post_likes").delete().match({ post_id: p.id, user_id: uid });
     else await sb.from("post_likes").insert({ post_id: p.id, user_id: uid });
     loadData(uid);
   }
   async function addComment(e: React.FormEvent, postId: string) {
+    if (!sb) return;
     if (!sb) return;
     if (!sb) return;
     e.preventDefault();
@@ -113,11 +118,13 @@ export default function NabrahApp() {
   async function sendReq(targetId: string) {
     if (!sb) return;
     if (!sb) return;
+    if (!sb) return;
     if (!uid) return;
     await sb.from("friendships").insert({ requester_id: uid, addressee_id: targetId, status: "pending" });
     loadData(uid);
   }
   async function acceptReq(id: string) {
+    if (!sb) return;
     if (!sb) return;
     if (!sb) return;
     if (!uid) return;
@@ -127,12 +134,14 @@ export default function NabrahApp() {
   async function sendMsg(e: React.FormEvent) {
     if (!sb) return;
     if (!sb) return;
+    if (!sb) return;
     e.preventDefault();
     if (!uid || !chatWith || !chatText.trim()) return;
     await sb.from("direct_messages").insert({ sender_id: uid, receiver_id: chatWith.id, content: chatText.trim() });
     setChatText(""); loadData(uid);
   }
   async function saveProfile(e: React.FormEvent) {
+    if (!sb) return;
     if (!sb) return;
     if (!sb) return;
     e.preventDefault();
