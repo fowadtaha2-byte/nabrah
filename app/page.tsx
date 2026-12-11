@@ -38,39 +38,40 @@ export default function NabrahApp() {
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async (id: string, email?: string, metaName?: string) => {
-    let { data: prof } = await sb?.from("profiles").select("*").eq("id", id).maybeSingle();
+    let { data: prof } = await sb.from("profiles").select("*").eq("id", id).maybeSingle();
     if (!prof) {
       const display = metaName || (email ? email.split("@")[0] : "مستخدم");
-      const { data: created } = await sb?.from("profiles").insert({ id, email: email ?? null, full_name: display, username: `u_${id.slice(0, 5)}`, bio: "أهلاً بكم في نبرة" }).select("*").single();
+      const { data: created } = await sb.from("profiles").insert({ id, email: email ?? null, full_name: display, username: `u_${id.slice(0, 5)}`, bio: "أهلاً بكم في نبرة" }).select("*").single();
       prof = created;
     }
     if (prof) { setMe(prof); setEditName(prof.full_name); setEditBio(prof.bio ?? ""); }
-    const { data: uList } = await sb?.from("profiles").select("*").order("created_at", { ascending: false });
+    const { data: uList } = await sb.from("profiles").select("*").order("created_at", { ascending: false });
     if (uList) setUsers(uList);
-    const { data: sList } = await sb?.from("stories").select("*, profiles(*)").order("created_at", { ascending: false });
+    const { data: sList } = await sb.from("stories").select("*, profiles(*)").order("created_at", { ascending: false });
     if (sList) setStories(sList);
-    const { data: pList } = await sb?.from("posts").select("*, profiles(*)").order("created_at", { ascending: false });
-    const { data: lList } = await sb?.from("post_likes").select("*");
-    const { data: cList } = await sb?.from("post_comments").select("*, profiles(*)").order("created_at", { ascending: true });
+    const { data: pList } = await sb.from("posts").select("*, profiles(*)").order("created_at", { ascending: false });
+    const { data: lList } = await sb.from("post_likes").select("*");
+    const { data: cList } = await sb.from("post_comments").select("*, profiles(*)").order("created_at", { ascending: true });
     if (pList) {
       setPosts(pList.map((p: any) => {
         const pl = (lList ?? []).filter((l: any) => l.post_id === p.id);
         return { ...p, likes: pl.length, liked: pl.some((l: any) => l.user_id === id), comments: (cList ?? []).filter((c: any) => c.post_id === p.id) };
       }));
     }
-    const { data: fList } = await sb?.from("friendships").select("*").or(`requester_id.eq.${id},addressee_id.eq.${id}`);
+    const { data: fList } = await sb.from("friendships").select("*").or(`requester_id.eq.${id},addressee_id.eq.${id}`);
     if (fList) setFriends(fList);
-    const { data: mList } = await sb?.from("direct_messages").select("*").or(`sender_id.eq.${id},receiver_id.eq.${id}`).order("created_at", { ascending: true });
+    const { data: mList } = await sb.from("direct_messages").select("*").or(`sender_id.eq.${id},receiver_id.eq.${id}`).order("created_at", { ascending: true });
     if (mList) setMsgs(mList);
   }, []);
 
   useEffect(() => {
-    sb?.auth.getSession().then(({ data }) => {
+    if (!sb) return;
+    sb.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
       if (u) { setUid(u.id); loadData(u.id, u.email, u.user_metadata?.full_name).finally(() => setLoading(false)); }
       else setLoading(false);
     });
-    const { data: sub } = sb?.auth.onAuthStateChange((_e, s) => {
+    const { data: sub } = sb.auth.onAuthStateChange((_e, s) => {
       const u = s?.user;
       if (u) { setUid(u.id); loadData(u.id, u.email, u.user_metadata?.full_name); }
       else { setUid(null); setMe(null); }
@@ -78,49 +79,65 @@ export default function NabrahApp() {
     return () => sub.subscription.unsubscribe();
   }, [loadData]);
   async function addPost(e: React.FormEvent) {
+    if (!sb) return;
+    if (!sb) return;
     e.preventDefault();
     if (!uid || !postText.trim()) return;
-    await sb?.from("posts").insert({ user_id: uid, content: postText.trim(), image_url: postImg.trim() || null });
+    await sb.from("posts").insert({ user_id: uid, content: postText.trim(), image_url: postImg.trim() || null });
     setPostText(""); setPostImg(""); setShowPostBox(false); loadData(uid);
   }
   async function addStory(e: React.FormEvent) {
+    if (!sb) return;
+    if (!sb) return;
     e.preventDefault();
     if (!uid || !storyText.trim()) return;
-    await sb?.from("stories").insert({ user_id: uid, caption: storyText.trim() });
+    await sb.from("stories").insert({ user_id: uid, caption: storyText.trim() });
     setStoryText(""); setShowStoryBox(false); loadData(uid);
   }
   async function toggleLike(p: any) {
+    if (!sb) return;
+    if (!sb) return;
     if (!uid) return;
-    if (p.liked) await sb?.from("post_likes").delete().match({ post_id: p.id, user_id: uid });
-    else await sb?.from("post_likes").insert({ post_id: p.id, user_id: uid });
+    if (p.liked) await sb.from("post_likes").delete().match({ post_id: p.id, user_id: uid });
+    else await sb.from("post_likes").insert({ post_id: p.id, user_id: uid });
     loadData(uid);
   }
   async function addComment(e: React.FormEvent, postId: string) {
+    if (!sb) return;
+    if (!sb) return;
     e.preventDefault();
     if (!uid || !commentText.trim()) return;
-    await sb?.from("post_comments").insert({ post_id: postId, user_id: uid, content: commentText.trim() });
+    await sb.from("post_comments").insert({ post_id: postId, user_id: uid, content: commentText.trim() });
     setCommentText(""); loadData(uid);
   }
   async function sendReq(targetId: string) {
+    if (!sb) return;
+    if (!sb) return;
     if (!uid) return;
-    await sb?.from("friendships").insert({ requester_id: uid, addressee_id: targetId, status: "pending" });
+    await sb.from("friendships").insert({ requester_id: uid, addressee_id: targetId, status: "pending" });
     loadData(uid);
   }
   async function acceptReq(id: string) {
+    if (!sb) return;
+    if (!sb) return;
     if (!uid) return;
-    await sb?.from("friendships").update({ status: "accepted" }).eq("id", id);
+    await sb.from("friendships").update({ status: "accepted" }).eq("id", id);
     loadData(uid);
   }
   async function sendMsg(e: React.FormEvent) {
+    if (!sb) return;
+    if (!sb) return;
     e.preventDefault();
     if (!uid || !chatWith || !chatText.trim()) return;
-    await sb?.from("direct_messages").insert({ sender_id: uid, receiver_id: chatWith.id, content: chatText.trim() });
+    await sb.from("direct_messages").insert({ sender_id: uid, receiver_id: chatWith.id, content: chatText.trim() });
     setChatText(""); loadData(uid);
   }
   async function saveProfile(e: React.FormEvent) {
+    if (!sb) return;
+    if (!sb) return;
     e.preventDefault();
     if (!uid) return;
-    await sb?.from("profiles").update({ full_name: editName.trim() || "مستخدم", bio: editBio.trim() }).eq("id", uid);
+    await sb.from("profiles").update({ full_name: editName.trim() || "مستخدم", bio: editBio.trim() }).eq("id", uid);
     setEditProfile(false); loadData(uid);
   }
 
@@ -253,7 +270,7 @@ export default function NabrahApp() {
                 <div><strong>{myLikes}</strong><div style={{ fontSize: 12 }}>إعجاب</div></div>
               </div>
               <button type="button" onClick={() => setEditProfile(!editProfile)} style={{ width: "100%", background: "#262038", color: "#fff", border: "none", borderRadius: 10, padding: 10, marginBottom: 8 }}>تعديل الملف الشخصي</button>
-              <button type="button" onClick={() => sb?.auth.signOut()} style={{ width: "100%", background: "#3b1722", color: "#fda4af", border: "none", borderRadius: 10, padding: 8 }}>تسجيل الخروج</button>
+              <button type="button" onClick={() => sb.auth.signOut()} style={{ width: "100%", background: "#3b1722", color: "#fda4af", border: "none", borderRadius: 10, padding: 8 }}>تسجيل الخروج</button>
             </div>
             {editProfile && (
               <form onSubmit={saveProfile} style={{ display: "grid", gap: 8, marginBottom: 12 }}>
