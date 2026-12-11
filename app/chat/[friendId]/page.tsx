@@ -1,0 +1,291 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { createClient } from '@supabase/supabase-js';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
+type Message = {
+  id: string;
+  sender_id: string;
+  receiver_id: string;
+  content: string | null;
+  audio_url: string | null;
+  audio_duration: number | null;
+  created_at: string;
+};
+
+type FriendProfile = {
+  id: string;
+  display_name: string | null;
+  email: string | null;
+};
+
+export default function ChatPage() {
+  const params = useParams<{ friendId: string }>();
+  const router = useRouter();
+  const friendId = params?.friendId;
+
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [friend, setFriend] = useState<FriendProfile | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+  const timerRef = useRef<number | null>(null);
+
+  const audioToneRef = useRef<HTMLAudioElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const [callStatus, setCallStatus] = useState<string | null>(null);
+  const [incomingCall, setIncomingCall] = useState<{
+    type: 'audio' | 'video';
+    from: string;
+  } | null>(null);
+  useEffect(() => {
+    audioToneRef.current = new Audio('/sounds/message-tone.mp3');
+    const unlock = () => {
+      if (audioToneRef.current) {
+        audioToneRef.current.play().then(() => {
+          audioToneRef.current?.pause();
+          if (audioToneRef.current) audioToneRef.current.currentTime = 0;
+        }).catch(() => {});
+      }
+      window.removeEventListener('pointerdown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock);
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
+
+  function playMessageTone() {
+    if (!audioToneRef.current) return;
+    audioToneRef.current.currentTime = 0;
+    audioToneRef.current.play().catch(() => {});
+  }
+
+  useEffect(() => {
+    if (!friendId) return;
+    let active = true;
+    let dbCh: ReturnType<typeof supabase.channel> | null = null;
+    let callCh: ReturnType<typeof supabase.channel> | null = null;
+
+    async function init() {
+      const { data: authData } = await supabase.auth.getUser();
+      const me = authData.user?.id ?? null;
+      if (!active || !me) return;
+      setCurrentUserId(me);
+
+      const { data: friendData } = await supabase
+        .from('profiles')
+        .select('id, display_name, email')
+        .eq('id', friendId)
+        .single();
+      if (active && friendData) setFriend(friendData as FriendProfile);
+
+      const { data: msgs } = await supabase
+        .from('messages')
+        .select('id, sender_id, receiver_id, content, audio_url, audio_duration, created_at')
+        .or(`and(sender_id.eq.${me},receiver_id.eq.${friendId}),and(sender_id.eq.${friendId},receiver_id.eq.${me})`)
+        .order('created_at', { ascending: true });
+      if (active) setMessages((msgs as Message[]) ?? []);
+
+      dbCh = supabase
+        .channel(`chat-${me}-${friendId}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
+          const m = payload.new as Message;
+          const ok = (m.sender_id === me && m.receiver_id === friendId) || (m.sender_id === friendId && m.receiver_id === me);
+          if (!ok) return;
+          setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+          if (m.sender_id !== me) playMessageTone();
+        })
+        .subscribe();
+
+      const room = [me, friendId].sort().join('-');
+      callCh = supabase
+        .channel(`call-${room}`)
+        .on('broadcast', { event: 'call-signal' }, ({ payload }) => {
+          if (payload?.targetUserId !== me) return;
+          if (payload.action === 'incoming') setIncomingCall({ type: payload.callType === 'video' ? 'video' : 'audio', from: payload.senderName || 'صديق' });
+          else if (payload.action === 'accepted') setCallStatus(`تم قبول ${payload.callType === 'video' ? 'مكالمة الفيديو' : 'المكالمة الصوتية'}`);
+          else if (payload.action === 'rejected' || payload.action === 'ended') {
+            setCallStatus(payload.action === 'rejected' ? 'تم رفض المكالمة' : null);
+            setIncomingCall(null);
+          }
+        })
+        .subscribe();
+    }
+
+    init();
+    return () => {
+      active = false;
+      if (dbCh) supabase.removeChannel(dbCh);
+      if (callCh) supabase.removeChannel(callCh);
+    };
+  }, [friendId]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  async function sendTextMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentUserId || !friendId || !text.trim() || sending) return;
+    setSending(true);
+    const body = text.trim();
+    setText('');
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({ sender_id: currentUserId, receiver_id: friendId, content: body })
+      .select()
+      .single();
+    if (!error && data) {
+      setMessages((prev) => (prev.some((m) => m.id === (data as Message).id) ? prev : [...prev, data as Message]));
+    }
+    setSending(false);
+  }
+
+  async function startRecording() {
+    if (!currentUserId || !friendId || isRecording) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      chunksRef.current = [];
+      setRecordSeconds(0);
+      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data); };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (timerRef.current) window.clearInterval(timerRef.current);
+        const dur = Math.max(1, recordSeconds);
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' });
+        const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+        const path = `${currentUserId}/${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage.from('voice-messages').upload(path, blob, { contentType: blob.type });
+        if (upErr) return;
+        const { data: urlData } = supabase.storage.from('voice-messages').getPublicUrl(path);
+        const { data: ins } = await supabase
+          .from('messages')
+          .insert({ sender_id: currentUserId, receiver_id: friendId, content: 'رسالة صوتية', audio_url: urlData.publicUrl, audio_duration: dur })
+          .select()
+          .single();
+        if (ins) setMessages((prev) => (prev.some((m) => m.id === (ins as Message).id) ? prev : [...prev, ins as Message]));
+      };
+      mediaRecorderRef.current = rec;
+      rec.start();
+      setIsRecording(true);
+      timerRef.current = window.setInterval(() => setRecordSeconds((s) => s + 1), 1000);
+    } catch {
+      setCallStatus('تعذر الوصول إلى الميكروفون');
+    }
+  }
+
+  function stopRecording() {
+    if (!mediaRecorderRef.current || !isRecording) return;
+    setIsRecording(false);
+    mediaRecorderRef.current.stop();
+  }
+
+  async function sendSignal(action: 'incoming' | 'accepted' | 'rejected' | 'ended', callType: 'audio' | 'video' = 'audio') {
+    if (!currentUserId || !friendId) return;
+    const room = [currentUserId, friendId].sort().join('-');
+    const ch = supabase.channel(`call-${room}`);
+    await ch.subscribe(async (st) => {
+      if (st === 'SUBSCRIBED') {
+        await ch.send({ type: 'broadcast', event: 'call-signal', payload: { action, callType, targetUserId: friendId, senderName: 'مستخدم نبرة' } });
+        supabase.removeChannel(ch);
+      }
+    });
+  }
+
+  async function startCall(callType: 'audio' | 'video') {
+    setCallStatus(callType === 'video' ? 'جاري الاتصال (فيديو)...' : 'جاري الاتصال (صوتي)...');
+    await sendSignal('incoming', callType);
+  }
+
+  async function acceptCall() {
+    if (!incomingCall) return;
+    const t = incomingCall.type;
+    setIncomingCall(null);
+    setCallStatus(t === 'video' ? 'مكالمة فيديو نشطة' : 'مكالمة صوتية نشطة');
+    await sendSignal('accepted', t);
+  }
+
+  async function endCall() {
+    const t = incomingCall?.type ?? 'audio';
+    setIncomingCall(null);
+    setCallStatus(null);
+    await sendSignal(incomingCall ? 'rejected' : 'ended', t);
+  }
+
+  return (
+    <div dir="rtl" className="flex min-h-screen flex-col bg-zinc-950 text-white">
+      <header className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <button onClick={() => router.back()} className="rounded-lg bg-zinc-800 px-3 py-1.5 text-sm">رجوع</button>
+          <div>
+            <h1 className="font-bold">{friend?.display_name || 'المحادثة'}</h1>
+            <p className="text-xs text-zinc-400">{friend?.email}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => startCall('audio')} className="rounded-lg bg-zinc-800 px-3 py-1.5 text-sm">📞 اتصال</button>
+          <button onClick={() => startCall('video')} className="rounded-lg bg-purple-600 px-3 py-1.5 text-sm">🎥 فيديو</button>
+        </div>
+      </header>
+
+      {incomingCall && (
+        <div className="flex items-center justify-between bg-purple-950/90 px-4 py-3 border-b border-purple-700">
+          <span className="text-sm">{incomingCall.type === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'} من {incomingCall.from}</span>
+          <div className="flex gap-2">
+            <button onClick={acceptCall} className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold">قبول</button>
+            <button onClick={endCall} className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-bold">رفض</button>
+          </div>
+        </div>
+      )}
+
+      {callStatus && (
+        <div className="flex items-center justify-between bg-zinc-900 px-4 py-2 text-xs text-purple-300 border-b border-zinc-800">
+          <span>{callStatus}</span>
+          <button onClick={endCall} className="rounded bg-rose-600 px-2.5 py-1 text-white">إنهاء</button>
+        </div>
+      )}
+
+      <main className="flex-1 space-y-3 overflow-y-auto p-4">
+        {messages.map((msg) => {
+          const isMine = msg.sender_id === currentUserId;
+          return (
+            <div key={msg.id} className={`flex flex-col max-w-[80%] rounded-2xl p-3 ${isMine ? 'mr-auto bg-purple-600 text-white' : 'ml-auto bg-zinc-800 text-zinc-100'}`}>
+              {msg.content && <p className="text-sm">{msg.content}</p>}
+              {msg.audio_url && (
+                <div className="mt-2 space-y-1">
+                  <audio controls src={msg.audio_url} className="h-9 w-56 max-w-full" />
+                  {msg.audio_duration ? <span className="block text-[11px] opacity-80">{msg.audio_duration} ثانية</span> : null}
+                </div>
+              )}
+              <span className="mt-1 text-[10px] opacity-70">
+                {new Date(msg.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          );
+        })}
+        <div ref={bottomRef} />
+      </main>
+
+      <form onSubmit={sendTextMessage} className="flex items-center gap-2 border-t border-zinc-800 bg-zinc-900 p-3">
+        {!isRecording ? (
+          <button type="button" onClick={startRecording} className="rounded-xl bg-zinc-800 px-3 py-2.5 text-sm">🎤</button>
+        ) : (
+          <button type="button" onClick={stopRecording} className="rounded-xl bg-rose-600 px-3 py-2.5 text-xs font-bold">⏹ إرسال الصوت ({recordSeconds}s)</button>
+        )}
+        <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="رسالتك..." className="flex-1 rounded-xl bg-zinc-800 px-4 py-2.5 text-sm outline-none" />
+        <button type="submit" disabled={sending} className="rounded-xl bg-purple-600 px-4 py-2.5 text-sm font-semibold">إرسال</button>
+      </form>
+    </div>
+  );
+}
