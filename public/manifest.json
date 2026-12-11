@@ -1,0 +1,9 @@
+{
+  "name": "نبرة",
+  "short_name": "نبرة",
+  "description": "منصة نبرة للتواصل الاجتماعي",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#000000"
+}
