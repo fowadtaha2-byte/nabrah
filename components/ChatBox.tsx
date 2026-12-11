@@ -1,12 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
 
 type Message = {
   id: string;
@@ -22,7 +17,24 @@ export default function ChatBox() {
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+
+  const supabase = useMemo(() => {
+    if (!supabaseUrl || !supabaseAnonKey) return null;
+    try {
+      return createClient(supabaseUrl, supabaseAnonKey);
+    } catch {
+      return null;
+    }
+  }, [supabaseUrl, supabaseAnonKey]);
+
   useEffect(() => {
+    if (!supabase) {
+      setErrorMsg("إعدادات Supabase غير مكتملة في متغيرات البيئة.");
+      return;
+    }
+
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
     const initChat = async () => {
@@ -57,11 +69,16 @@ export default function ChatBox() {
         supabase.removeChannel(channel);
       }
     };
-  }, []);
+  }, [supabase]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
+
+    if (!supabase) {
+      setErrorMsg("تعذر الاتصال بقاعدة البيانات: تحقق من متغيرات البيئة.");
+      return;
+    }
 
     const cleanText = text.trim();
     if (!cleanText) return;
