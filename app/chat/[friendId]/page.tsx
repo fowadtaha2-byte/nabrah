@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 
@@ -25,7 +25,7 @@ type FriendProfile = {
   email: string | null;
 };
 
-export default function ChatPage() {
+function ChatContent() {
   const params = useParams<{ friendId: string }>();
   const router = useRouter();
   const friendId = params?.friendId;
@@ -287,5 +287,13 @@ export default function ChatPage() {
         <button type="submit" disabled={sending} className="rounded-xl bg-purple-600 px-4 py-2.5 text-sm font-semibold">إرسال</button>
       </form>
     </div>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense fallback={<div className="p-4 text-center text-white">جاري تحميل الدردشة...</div>}>
+      <ChatContent />
+    </Suspense>
   );
 }
