@@ -55,8 +55,8 @@ export default function LoginPage() {
         bio: "أهلاً بكم في نبرة",
       });
     }
-    router.push("/");
-    router.refresh();
+    window.location.assign("/");
+    
   }
 
   async function handleReset() {
@@ -99,8 +99,7 @@ export default function LoginPage() {
         setInfo("تم إنشاء الحساب. أدخل رمز التأكيد المرسل إلى بريدك الإلكتروني.");
         return;
       }
-      router.push("/");
-      router.refresh();
+      window.location.assign("/");
       return;
     }
 
@@ -108,8 +107,8 @@ export default function LoginPage() {
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
     if (error) return setErr(error.message);
-    router.push("/");
-    router.refresh();
+    window.location.assign("/");
+    
   }
 
   return (
