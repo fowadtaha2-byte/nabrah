@@ -49,13 +49,13 @@ export default function NabrahApp() {
       prof = created;
     }
     if (prof) { setMe(prof); setEditName(prof.full_name); setEditBio(prof.bio ?? ""); }
-    const { data: uList } = await sb.from("profiles").select("*").order("created_at", { ascending: false });
+    let uList: any = null; try { const res = await sb.from("profiles").select("*").order("created_at", { ascending: false }); if (!res.error) uList = res.data; } catch {}
     if (uList) setUsers(uList);
-    const { data: sList } = await sb.from("stories").select("*, profiles(*)").order("created_at", { ascending: false });
+    let sList: any = null; try { const res = await sb.from("stories").select("*, profiles(*)").order("created_at", { ascending: false }); if (!res.error) sList = res.data; } catch {}
     if (sList) setStories(sList);
-    const { data: pList } = await sb.from("posts").select("*, profiles(*)").order("created_at", { ascending: false });
-    const { data: lList } = await sb.from("post_likes").select("*");
-    const { data: cList } = await sb.from("post_comments").select("*, profiles(*)").order("created_at", { ascending: true });
+    let pList: any = null; try { const res = await sb.from("posts").select("*, profiles(*)").order("created_at", { ascending: false }); if (!res.error) pList = res.data; } catch {}
+    let lList: any = null; try { const res = await sb.from("post_likes").select("*"); if (!res.error) lList = res.data; } catch {}
+    let cList: any = null; try { const res = await sb.from("post_comments").select("*, profiles(*)").order("created_at", { ascending: true }); if (!res.error) cList = res.data; } catch {}
     if (pList) {
       setPosts(pList.map((p: any) => {
         const pl = (lList ?? []).filter((l: any) => l.post_id === p.id);
