@@ -13,6 +13,8 @@ const sb = getSupabaseClient();
 
 export default function NabrahApp() {
   const [tab, setTab] = useState<"home" | "chats" | "friends" | "profile">("home");
+  const [friendSearch, setFriendSearch] = useState("");
+  const [sentIds, setSentIds] = useState<string[]>([]);
   const [fTab, setFTab] = useState<"all" | "req" | "sug">("all");
   const [pTab, setPTab] = useState<"posts" | "photos" | "videos">("posts");
   const [uid, setUid] = useState<string | null>(null);
@@ -110,12 +112,14 @@ e.preventDefault();
   }
   async function sendReq(targetId: string) {
     if (!sb) return;
+    setSentIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
 if (!uid) return;
     await sb.from("friendships").insert({ requester_id: uid, addressee_id: targetId, status: "pending" });
     loadData(uid);
   }
   async function acceptReq(id: string) {
     if (!sb) return;
+    setFriends((prev: any[]) => prev.map((f) => (f.id === id ? { ...f, status: "accepted" } : f)));
 if (!uid) return;
     await sb.from("friendships").update({ status: "accepted" }).eq("id", id);
     loadData(uid);
@@ -150,7 +154,7 @@ e.preventDefault();
   const reqs = friends.filter((f) => f.status === "pending" && f.addressee_id === uid);
   const allLinkedIds = friends.map((f) => (f.requester_id === uid ? f.addressee_id : f.requester_id));
   const friendUsers = users.filter((u) => acceptedIds.includes(u.id));
-  const sugUsers = users.filter((u) => u.id !== uid && !allLinkedIds.includes(u.id));
+  const sugUsers = users.filter((u: any) => u.id !== uid && !allLinkedIds.includes(u.id) && (!friendSearch.trim() || String(u.full_name || u.username || "").toLowerCase().includes(friendSearch.trim().toLowerCase())));
   const myPosts = posts.filter((p) => p.user_id === uid);
   const myLikes = myPosts.reduce((a, p) => a + (p.likes || 0), 0);
 
