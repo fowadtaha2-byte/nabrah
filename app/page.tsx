@@ -84,13 +84,13 @@ sb.auth.getSession().then(({ data }) => {
   useEffect(() => {
     if (!sb || !uid) return;
     if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
-      void Notification.requestPermission().catch(() => {});
+      if (typeof Notification !== "undefined" && typeof Notification.requestPermission === "function") { void Notification.requestPermission().catch(() => {}); }
     }
     const ch = sb.channel("global-alerts-listener")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `receiver_id=eq.${uid}` }, (payload: any) => {
         const msg = payload?.new;
         if (!msg || msg.sender_id === uid) return;
-        try { const a = new Audio("/sounds/message-tone.mp3"); void a.play().catch(() => {}); } catch {}
+        try { const a = typeof window !== "undefined" ? new Audio("/sounds/message-tone.mp3") : undefined; if (a) void a.play().catch(() => {}); } catch {}
         const txt = msg.audio_url ? "رسالة صوتية جديدة" : (msg.content || "رسالة جديدة");
         setGlobalBanner({ title: "رسالة جديدة", body: txt, href: `/chat/${msg.sender_id}` });
         if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
@@ -99,7 +99,7 @@ sb.auth.getSession().then(({ data }) => {
       })
       .on("broadcast", { event: "call-signal" }, ({ payload }: any) => {
         if (!payload || payload.targetUserId !== uid || payload.action !== "incoming") return;
-        try { const r = new Audio("/sounds/ringtone.mp3"); r.loop = true; void r.play().catch(() => {}); setTimeout(() => { r.pause(); r.currentTime = 0; }, 20000); } catch {}
+        try { const r = typeof window !== "undefined" ? new Audio("/sounds/ringtone.mp3") : undefined; if (r) { r.loop = true; void r.play().catch(() => {}); } setTimeout(() => { if (r) { r.pause(); r.currentTime = 0; } }, 20000); } catch {}
         const label = payload.callType === "video" ? "مكالمة فيديو واردة" : "مكالمة صوتية واردة";
         setGlobalBanner({ title: label, body: payload.senderName || "صديق", href: payload.senderId ? `/chat/${payload.senderId}` : undefined, isCall: true });
         if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
