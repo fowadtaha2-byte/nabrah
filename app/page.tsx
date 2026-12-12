@@ -15,6 +15,7 @@ export default function NabrahApp() {
   const [tab, setTab] = useState<"home" | "chats" | "friends" | "profile">("home");
   const [friendSearch, setFriendSearch] = useState("");
   const [sentIds, setSentIds] = useState<string[]>([]);
+  const [globalBanner, setGlobalBanner] = useState<{ title: string; body: string; href?: string; isCall?: boolean } | null>(null);
   const [fTab, setFTab] = useState<"all" | "req" | "sug">("all");
   const [pTab, setPTab] = useState<"posts" | "photos" | "videos">("posts");
   const [uid, setUid] = useState<string | null>(null);
@@ -80,6 +81,35 @@ sb.auth.getSession().then(({ data }) => {
       if (u) { setUid(u.id); loadData(u.id, u.email, u.user_metadata?.full_name); }
       else { setUid(null); setMe(null); }
     });
+  useEffect(() => {
+    if (!sb || !uid) return;
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+      void Notification.requestPermission().catch(() => {});
+    }
+    const ch = sb.channel("global-alerts-listener")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `receiver_id=eq.${uid}` }, (payload: any) => {
+        const msg = payload?.new;
+        if (!msg || msg.sender_id === uid) return;
+        try { const a = new Audio("/sounds/message-tone.mp3"); void a.play().catch(() => {}); } catch {}
+        const txt = msg.audio_url ? "رسالة صوتية جديدة" : (msg.content || "رسالة جديدة");
+        setGlobalBanner({ title: "رسالة جديدة", body: txt, href: `/chat/${msg.sender_id}` });
+        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
+          new Notification("رسالة جديدة - نبضة", { body: txt });
+        }
+      })
+      .on("broadcast", { event: "call-signal" }, ({ payload }: any) => {
+        if (!payload || payload.targetUserId !== uid || payload.action !== "incoming") return;
+        try { const r = new Audio("/sounds/ringtone.mp3"); r.loop = true; void r.play().catch(() => {}); setTimeout(() => { r.pause(); r.currentTime = 0; }, 20000); } catch {}
+        const label = payload.callType === "video" ? "مكالمة فيديو واردة" : "مكالمة صوتية واردة";
+        setGlobalBanner({ title: label, body: payload.senderName || "صديق", href: payload.senderId ? `/chat/${payload.senderId}` : undefined, isCall: true });
+        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
+          new Notification(label, { body: payload.senderName || "مكالمة واردة على نبضة" });
+        }
+      })
+      .subscribe();
+    return () => { void sb.removeChannel(ch); };
+  }, [sb, uid]);
+
     return () => sub.subscription.unsubscribe();
   }, [loadData]);
   async function addPost(e: React.FormEvent) {
@@ -140,8 +170,21 @@ e.preventDefault();
   }
 
   if (loading) return <div style={{ minHeight: "100vh", background: "#0d0b14", color: "#fff", display: "grid", placeItems: "center" }}>جاري تحميل نبرة...</div>;
-  if (!uid) return (
+  if (!uid) // Global messages & call notifications listener
+  return (
     <div style={{ minHeight: "100vh", background: "#0d0b14", color: "#fff", display: "grid", placeItems: "center", padding: 20, direction: "rtl" }}>
+      {globalBanner && (
+        <div style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 14, background: globalBanner.isCall ? "#7c2d12" : "#2e1065", border: "1px solid #a855f7", color: "#fff" }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>{globalBanner.title}</div>
+            <div style={{ fontSize: 12, opacity: 0.9 }}>{globalBanner.body}</div>
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            {globalBanner.href && (<a href={globalBanner.href} style={{ padding: "6px 10px", borderRadius: 10, background: "#8b3dff", color: "#fff", textDecoration: "none", fontSize: 12 }}>فتح</a>)}
+            <button type="button" onClick={() => setGlobalBanner(null)} style={{ padding: "6px 10px", borderRadius: 10, border: "none", background: "#171422", color: "#fff", fontSize: 12 }}>إغلاق</button>
+          </div>
+        </div>
+      )}
       <div style={{ width: "100%", maxWidth: 380, background: "#171422", border: "1px solid #2e2547", borderRadius: 22, padding: 24, textAlign: "center" }}>
         <h1 style={{ color: "#a855f7", marginTop: 0 }}>نبرة</h1>
         <p style={{ color: "#a7a0bd" }}>مرحبًا بك في مجتمع نبرة الحقيقي.</p>
