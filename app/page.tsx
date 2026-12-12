@@ -94,7 +94,7 @@ sb.auth.getSession().then(({ data }) => {
         const txt = msg.audio_url ? "رسالة صوتية جديدة" : (msg.content || "رسالة جديدة");
         setGlobalBanner({ title: "رسالة جديدة", body: txt, href: `/chat/${msg.sender_id}` });
         if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
-          new Notification("رسالة جديدة - نبضة", { body: txt });
+          try { if (typeof Notification !== "undefined" && Notification.permission === "granted") { new Notification("رسالة جديدة - نبضة", { body: txt }); } } catch {}
         }
       })
       .on("broadcast", { event: "call-signal" }, ({ payload }: any) => {
@@ -103,7 +103,7 @@ sb.auth.getSession().then(({ data }) => {
         const label = payload.callType === "video" ? "مكالمة فيديو واردة" : "مكالمة صوتية واردة";
         setGlobalBanner({ title: label, body: payload.senderName || "صديق", href: payload.senderId ? `/chat/${payload.senderId}` : undefined, isCall: true });
         if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
-          new Notification(label, { body: payload.senderName || "مكالمة واردة على نبضة" });
+          try { if (typeof Notification !== "undefined" && Notification.permission === "granted") { new Notification(label, { body: payload.senderName || "مكالمة واردة على نبضة" }); } } catch {}
         }
       })
       .subscribe();
