@@ -43,6 +43,7 @@ function ChatContent() {
   const timerRef = useRef<number | null>(null);
 
   const audioToneRef = useRef<HTMLAudioElement | null>(null);
+  const ringtoneRef = useRef<HTMLAudioElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const [callStatus, setCallStatus] = useState<string | null>(null);
   const [incomingCall, setIncomingCall] = useState<{
@@ -112,8 +113,10 @@ function ChatContent() {
         .channel(`call-${room}`)
         .on('broadcast', { event: 'call-signal' }, ({ payload }) => {
           if (payload?.targetUserId !== me) return;
-          if (payload.action === 'incoming') setIncomingCall({ type: payload.callType === 'video' ? 'video' : 'audio', from: payload.senderName || 'صديق' });
-          else if (payload.action === 'accepted') setCallStatus(`تم قبول ${payload.callType === 'video' ? 'مكالمة الفيديو' : 'المكالمة الصوتية'}`);
+          if (payload.action === 'incoming') {
+          setIncomingCall({ type: payload.callType === 'video' ? 'video' : 'audio', from: payload.senderName || 'صديق' });
+          startRingtone();
+        } else if (payload.action === 'accepted') setCallStatus(`تم قبول ${payload.callType === 'video' ? 'مكالمة الفيديو' : 'المكالمة الصوتية'}`);
           else if (payload.action === 'rejected' || payload.action === 'ended') {
             setCallStatus(payload.action === 'rejected' ? 'تم رفض المكالمة' : null);
             setIncomingCall(null);
@@ -203,12 +206,31 @@ function ChatContent() {
     });
   }
 
+  function startRingtone() {
+    try {
+      if (!ringtoneRef.current) {
+        ringtoneRef.current = new Audio("/sounds/ringtone.mp3");
+        ringtoneRef.current.loop = true;
+      }
+      ringtoneRef.current.currentTime = 0;
+      void ringtoneRef.current.play().catch(() => {});
+    } catch {}
+  }
+  function stopRingtone() {
+    try {
+      if (ringtoneRef.current) {
+        ringtoneRef.current.pause();
+        ringtoneRef.current.currentTime = 0;
+      }
+    } catch {}
+  }
   async function startCall(callType: 'audio' | 'video') {
     setCallStatus(callType === 'video' ? 'جاري الاتصال (فيديو)...' : 'جاري الاتصال (صوتي)...');
     await sendSignal('incoming', callType);
   }
 
   async function acceptCall() {
+    stopRingtone();
     if (!incomingCall) return;
     const t = incomingCall.type;
     setIncomingCall(null);
@@ -217,6 +239,7 @@ function ChatContent() {
   }
 
   async function endCall() {
+    stopRingtone();
     const t = incomingCall?.type ?? 'audio';
     setIncomingCall(null);
     setCallStatus(null);
@@ -224,7 +247,7 @@ function ChatContent() {
   }
 
   return (
-    <div dir="rtl" className="flex min-h-screen flex-col bg-zinc-950 text-white">
+    <div dir="rtl" className="flex h-[100dvh] w-full flex flex-col overflow-hidden flex-col bg-zinc-950 text-white">
       <header className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-4 py-3">
         <div className="flex items-center gap-3">
           <button onClick={() => router.back()} className="rounded-lg bg-zinc-800 px-3 py-1.5 text-sm">رجوع</button>
