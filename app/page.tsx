@@ -173,18 +173,7 @@ e.preventDefault();
   if (!uid) // Global messages & call notifications listener
   return (
     <div style={{ minHeight: "100vh", background: "#0d0b14", color: "#fff", display: "grid", placeItems: "center", padding: 20, direction: "rtl" }}>
-      {globalBanner && (
-        <div style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 14, background: globalBanner.isCall ? "#7c2d12" : "#2e1065", border: "1px solid #a855f7", color: "#fff" }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 13 }}>{globalBanner.title}</div>
-            <div style={{ fontSize: 12, opacity: 0.9 }}>{globalBanner.body}</div>
-          </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            {globalBanner.href && (<a href={globalBanner.href} style={{ padding: "6px 10px", borderRadius: 10, background: "#8b3dff", color: "#fff", textDecoration: "none", fontSize: 12 }}>فتح</a>)}
-            <button type="button" onClick={() => setGlobalBanner(null)} style={{ padding: "6px 10px", borderRadius: 10, border: "none", background: "#171422", color: "#fff", fontSize: 12 }}>إغلاق</button>
-          </div>
-        </div>
-      )}
+          {globalBanner && (<div style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 14, background: globalBanner.isCall ? "#7c2d12" : "#2e1065", border: "1px solid #a855f7", color: "#fff" }}><div><div style={{ fontWeight: 700, fontSize: 13 }}>{globalBanner.title}</div><div style={{ fontSize: 12, opacity: 0.9 }}>{globalBanner.body}</div></div><div style={{ display: "flex", gap: 6 }}>{globalBanner.href && (<a href={globalBanner.href} style={{ padding: "6px 10px", borderRadius: 10, background: "#8b3dff", color: "#fff", textDecoration: "none", fontSize: 12 }}>فتح</a>)}<button type="button" onClick={() => setGlobalBanner(null)} style={{ padding: "6px 10px", borderRadius: 10, border: "none", background: "#171422", color: "#fff", fontSize: 12 }}>إغلاق</button></div></div>)}
       <div style={{ width: "100%", maxWidth: 380, background: "#171422", border: "1px solid #2e2547", borderRadius: 22, padding: 24, textAlign: "center" }}>
         <h1 style={{ color: "#a855f7", marginTop: 0 }}>نبرة</h1>
         <p style={{ color: "#a7a0bd" }}>مرحبًا بك في مجتمع نبرة الحقيقي.</p>
