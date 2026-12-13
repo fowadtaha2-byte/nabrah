@@ -55,6 +55,14 @@ export default function LoginPage() {
         bio: "أهلاً بكم في نبرة",
       });
     }
+    if (sb) {
+      await new Promise((res) => setTimeout(res, 350));
+      const { data: sessData } = await sb.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (!sessData?.session) {
+        await new Promise((res) => setTimeout(res, 350));
+        await sb.auth.getSession().catch(() => ({ data: { session: null } }));
+      }
+    }
     window.location.assign("/");
     
   }
