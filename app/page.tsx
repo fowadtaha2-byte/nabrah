@@ -70,9 +70,20 @@ export default function NabrahApp() {
 
   useEffect(() => {
     if (!sb) return;
-sb.auth.getSession().then(({ data }) => {
+sb.auth.getSession().then(async ({ data }) => {
     if (!sb) return;
-      const u = data.session?.user;
+      let u = data.session?.user;
+      if (!u && sb) {
+        const r = await sb.auth.getUser().catch(() => ({ data: { user: null } }));
+        u = r.data?.user ?? undefined;
+      }
+      if (!u) {
+        await new Promise((res) => setTimeout(res, 400));
+        if (sb) {
+          const retry = await sb.auth.getSession().catch(() => ({ data: { session: null } }));
+          u = retry.data?.session?.user;
+        }
+      }
       if (u) { setUid(u.id); loadData(u.id, u.email, u.user_metadata?.full_name).finally(() => setLoading(false)); }
       else setLoading(false);
     });
