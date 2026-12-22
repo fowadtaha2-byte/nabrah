@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import BottomNav, { type NavTab } from "@/components/BottomNav";
+import FriendsHub from "@/components/FriendsHub";
 
 type Profile = {
   id: string;
@@ -793,13 +794,7 @@ export default function HomePage() {
           </section>
         )}
 
-        {tab === "friends" && (
-          <section className="space-y-4">
-            <h2 className="text-base font-bold">الأصدقاء</h2>
-            {incomingRequests.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-violet-400">
-                  طلبات الصداقة ({incomingRequests.length})
+        {tab === "friends" && userId && (<FriendsHub currentUserId={userId} />)
                 </h3>
                 {incomingRequests.map((req) => {
                   const sender = profiles[req.requester_id];
