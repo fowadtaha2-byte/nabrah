@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -18,6 +18,8 @@ import {
   X,
   Image as ImageIcon,
   Send,
+  Edit3,
+  Sparkles,
 } from "lucide-react";
 import BottomNav, { type NavTab } from "@/components/BottomNav";
 
@@ -36,6 +38,22 @@ type PostRow = {
   user_id: string;
   content: string;
   image_url: string | null;
+  created_at: string;
+};
+
+type StoryRow = {
+  id: string;
+  user_id: string;
+  media_url: string;
+  caption: string | null;
+  created_at: string;
+};
+
+type CommentRow = {
+  id: string;
+  post_id: string;
+  user_id: string;
+  body: string;
   created_at: string;
 };
 
@@ -66,18 +84,36 @@ export default function HomePage() {
 
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [posts, setPosts] = useState<PostRow[]>([]);
+  const [stories, setStories] = useState<StoryRow[]>([]);
   const [friendships, setFriendships] = useState<FriendshipRow[]>([]);
   const [likesCount, setLikesCount] = useState<Record<string, number>>({});
   const [likedByMe, setLikedByMe] = useState<Record<string, boolean>>({});
+  const [commentsByPost, setCommentsByPost] = useState<Record<string, CommentRow[]>>({});
+  const [activeCommentPostId, setActiveCommentPostId] = useState<string | null>(null);
+  const [commentText, setCommentText] = useState("");
 
   const [newPost, setNewPost] = useState("");
   const [newPostImage, setNewPostImage] = useState("");
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [posting, setPosting] = useState(false);
+
+  const [activeStory, setActiveStory] = useState<StoryRow | null>(null);
+  const [showStoryModal, setShowStoryModal] = useState(false);
+  const [storyCaption, setStoryCaption] = useState("");
+  const [storyUrl, setStoryUrl] = useState("");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [chatSearch, setChatSearch] = useState("");
   const [showSettings, setShowSettings] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
   const [profileTab, setProfileTab] = useState<"posts" | "photos" | "videos">("posts");
+
+  const [editName, setEditName] = useState("");
+  const [editUsername, setEditUsername] = useState("");
+  const [editBio, setEditBio] = useState("");
+  const [editCity, setEditCity] = useState("");
+  const [editAvatar, setEditAvatar] = useState("");
+  const [editCover, setEditCover] = useState("");
 
   useEffect(() => {
     try {
@@ -97,65 +133,143 @@ export default function HomePage() {
     } catch {}
   }
 
-  useEffect(() => {
-    let active = true;
-
-    async function load() {
-      if (!supabase) {
-        setError("تعذر الاتصال بـ Supabase. تحقق من متغيرات البيئة.");
-        setLoading(false);
-        return;
-      }
-
-      const { data: authData } = await supabase.auth.getUser();
-      if (!active) return;
-
-      const user = authData.user;
-      setUserId(user?.id ?? null);
-      setUserEmail(user?.email ?? null);
-
-      const { data: profs } = await supabase.from("profiles").select("*");
-      if (active && profs) {
-        const map: Record<string, Profile> = {};
-        for (const p of profs as Profile[]) map[p.id] = p;
-        setProfiles(map);
-      }
-
-      const { data: postRows } = await supabase
-        .from("posts")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(40);
-      if (active && postRows) setPosts(postRows as PostRow[]);
-
-      const { data: likeRows } = await supabase.from("post_likes").select("post_id,user_id");
-      if (active && likeRows) {
-        const counts: Record<string, number> = {};
-        const mine: Record<string, boolean> = {};
-        for (const r of likeRows as { post_id: string; user_id: string }[]) {
-          counts[r.post_id] = (counts[r.post_id] ?? 0) + 1;
-          if (user && r.user_id === user.id) mine[r.post_id] = true;
-        }
-        setLikesCount(counts);
-        setLikedByMe(mine);
-      }
-
-      if (user) {
-        const { data: frRows } = await supabase
-          .from("friendships")
-          .select("*")
-          .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`);
-        if (active && frRows) setFriendships(frRows as FriendshipRow[]);
-      }
-
+  const loadData = useCallback(async () => {
+    if (!supabase) {
+      setError("تعذر الاتصال بـ Supabase. تحقق من متغيرات البيئة.");
       setLoading(false);
+      return;
     }
 
-    load();
-    return () => {
-      active = false;
-    };
+    const { data: authData } = await supabase.auth.getUser();
+    const user = authData.user;
+    setUserId(user?.id ?? null);
+    setUserEmail(user?.email ?? null);
+
+    const { data: profs } = await supabase.from("profiles").select("*");
+    if (profs) {
+      const map: Record<string, Profile> = {};
+      for (const p of profs as Profile[]) map[p.id] = p;
+      setProfiles(map);
+      if (user && map[user.id]) {
+        const me = map[user.id];
+        setEditName(me.full_name || "");
+        setEditUsername(me.username || "");
+        setEditBio(me.bio || "");
+        setEditCity(me.city || "");
+        setEditAvatar(me.avatar_url || "");
+        setEditCover(me.cover_url || "");
+      }
+    }
+
+    const { data: postRows } = await supabase
+      .from("posts")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (postRows) setPosts(postRows as PostRow[]);
+
+    const { data: storyRows } = await supabase
+      .from("stories")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(25);
+    if (storyRows) setStories(storyRows as StoryRow[]);
+
+    const { data: likeRows } = await supabase.from("post_likes").select("post_id,user_id");
+    if (likeRows) {
+      const counts: Record<string, number> = {};
+      const mine: Record<string, boolean> = {};
+      for (const r of likeRows as { post_id: string; user_id: string }[]) {
+        counts[r.post_id] = (counts[r.post_id] ?? 0) + 1;
+        if (user && r.user_id === user.id) mine[r.post_id] = true;
+      }
+      setLikesCount(counts);
+      setLikedByMe(mine);
+    }
+
+    const { data: commentRows } = await supabase
+      .from("post_comments")
+      .select("*")
+      .order("created_at", { ascending: true })
+      .limit(200);
+    if (commentRows) {
+      const grouped: Record<string, CommentRow[]> = {};
+      for (const c of commentRows as CommentRow[]) {
+        if (!grouped[c.post_id]) grouped[c.post_id] = [];
+        grouped[c.post_id].push(c);
+      }
+      setCommentsByPost(grouped);
+    }
+
+    if (user) {
+      const { data: frRows } = await supabase
+        .from("friendships")
+        .select("*")
+        .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`);
+      if (frRows) setFriendships(frRows as FriendshipRow[]);
+    }
+
+    setLoading(false);
   }, [supabase]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    const channel = supabase
+      .channel("nabrah-feed-realtime")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "posts" },
+        (payload) => {
+          const incoming = payload.new as PostRow;
+          setPosts((prev) =>
+            prev.some((p) => p.id === incoming.id) ? prev : [incoming, ...prev]
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "post_comments" },
+        (payload) => {
+          const c = payload.new as CommentRow;
+          setCommentsByPost((prev) => {
+            const list = prev[c.post_id] ?? [];
+            if (list.some((item) => item.id === c.id)) return prev;
+            return { ...prev, [c.post_id]: [...list, c] };
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, userId]);
+
+  async function uploadToMediaBucket(file: File): Promise<string | null> {
+    if (!supabase || !userId) return null;
+    setUploadingMedia(true);
+    setError(null);
+    try {
+      const ext = file.name.split(".").pop() || "jpg";
+      const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error: upErr } = await supabase.storage.from("media").upload(path, file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+      if (upErr) throw upErr;
+      const { data } = supabase.storage.from("media").getPublicUrl(path);
+      return data.publicUrl;
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "فشل رفع الملف إلى media.");
+      return null;
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
 
   async function handleCreatePost(e: React.FormEvent) {
     e.preventDefault();
@@ -183,17 +297,40 @@ export default function HomePage() {
       return;
     }
     if (data) {
-      setPosts((prev) => [data as PostRow, ...prev]);
+      setPosts((prev) => (prev.some((p) => p.id === data.id) ? prev : [data as PostRow, ...prev]));
       setNewPost("");
       setNewPostImage("");
     }
   }
 
-  async function handleToggleLike(postId: string) {
-    if (!supabase || !userId) {
-      router.push("/login");
+  async function handleCreateStory(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase || !userId || !storyUrl.trim()) return;
+    setPosting(true);
+    const { data, error: err } = await supabase
+      .from("stories")
+      .insert({
+        user_id: userId,
+        media_url: storyUrl.trim(),
+        caption: storyCaption.trim() || null,
+      })
+      .select("*")
+      .single();
+    setPosting(false);
+    if (err) {
+      setError(err.message);
       return;
     }
+    if (data) {
+      setStories((prev) => [data as StoryRow, ...prev]);
+      setStoryCaption("");
+      setStoryUrl("");
+      setShowStoryModal(false);
+    }
+  }
+
+  async function handleToggleLike(postId: string) {
+    if (!supabase || !userId) return;
     const currentlyLiked = !!likedByMe[postId];
     setLikedByMe((m) => ({ ...m, [postId]: !currentlyLiked }));
     setLikesCount((c) => ({
@@ -202,21 +339,57 @@ export default function HomePage() {
     }));
 
     if (currentlyLiked) {
-      await supabase
-        .from("post_likes")
-        .delete()
-        .eq("post_id", postId)
-        .eq("user_id", userId);
+      await supabase.from("post_likes").delete().eq("post_id", postId).eq("user_id", userId);
     } else {
       await supabase.from("post_likes").insert({ post_id: postId, user_id: userId });
     }
   }
 
-  async function handleFriendAction(targetId: string, action: "request" | "accept" | "remove") {
-    if (!supabase || !userId) {
-      router.push("/login");
+  async function handleAddComment(e: React.FormEvent, postId: string) {
+    e.preventDefault();
+    if (!supabase || !userId || !commentText.trim()) return;
+    const { data, error: err } = await supabase
+      .from("post_comments")
+      .insert({ post_id: postId, user_id: userId, body: commentText.trim() })
+      .select("*")
+      .single();
+    if (err) {
+      setError(err.message);
       return;
     }
+    if (data) {
+      setCommentsByPost((prev) => {
+        const list = prev[postId] ?? [];
+        if (list.some((item) => item.id === data.id)) return prev;
+        return { ...prev, [postId]: [...list, data as CommentRow] };
+      });
+      setCommentText("");
+    }
+  }
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase || !userId) return;
+    const payload: Profile = {
+      id: userId,
+      full_name: editName.trim() || "مستخدم نبرة",
+      username: editUsername.trim() || null,
+      bio: editBio.trim() || "",
+      city: editCity.trim() || "",
+      avatar_url: editAvatar.trim() || null,
+      cover_url: editCover.trim() || null,
+    };
+    const { error: err } = await supabase.from("profiles").upsert(payload);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setProfiles((prev) => ({ ...prev, [userId]: payload }));
+    setEditingProfile(false);
+  }
+
+  async function handleFriendAction(targetId: string, action: "request" | "accept" | "remove") {
+    if (!supabase || !userId) return;
     if (action === "request") {
       const { data } = await supabase
         .from("friendships")
@@ -232,9 +405,7 @@ export default function HomePage() {
         .eq("addressee_id", userId);
       setFriendships((prev) =>
         prev.map((f) =>
-          f.requester_id === targetId && f.addressee_id === userId
-            ? { ...f, status: "accepted" }
-            : f
+          f.requester_id === targetId && f.addressee_id === userId ? { ...f, status: "accepted" } : f
         )
       );
     } else {
@@ -304,7 +475,7 @@ export default function HomePage() {
           </div>
           <div className="space-y-1">
             <h1 className="text-xl font-bold">نبرة</h1>
-            <p className="text-xs text-[#9c96b3]">مرحباً بك في مجتمع نبرة</p>
+            <p className="text-xs text-[#9c96b3]">تواصل .. أصدقاء .. مجتمع أفضل</p>
           </div>
           {error && <p className="text-xs text-red-300">{error}</p>}
           <button
@@ -352,8 +523,11 @@ export default function HomePage() {
 
       <main className="mx-auto max-w-md px-4 pt-4 space-y-4">
         {error && (
-          <div className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
-            {error}
+          <div className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-200 flex items-center justify-between gap-2">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
@@ -362,32 +536,36 @@ export default function HomePage() {
             <section className="flex gap-3 overflow-x-auto pb-1">
               <button
                 type="button"
-                onClick={() => setTab("profile")}
+                onClick={() => setShowStoryModal(true)}
                 className="flex shrink-0 flex-col items-center gap-1.5"
               >
-                <div className="relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-violet-500 bg-[var(--bg-card)]">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-violet-500 bg-[var(--bg-card)]">
                   <Plus className="h-5 w-5 text-violet-400" />
                 </div>
                 <span className="text-[11px] text-[var(--text-muted)]">إضافة قصة</span>
               </button>
-              {allProfiles
-                .filter((p) => p.id !== userId)
-                .slice(0, 8)
-                .map((p) => (
+              {stories.map((st) => {
+                const author = profiles[st.user_id];
+                return (
                   <button
-                    key={p.id}
+                    key={st.id}
                     type="button"
-                    onClick={() => router.push(`/chat/${p.id}`)}
+                    onClick={() => setActiveStory(st)}
                     className="flex shrink-0 flex-col items-center gap-1.5"
                   >
                     <div className="h-16 w-16 rounded-full p-0.5 bg-gradient-to-tr from-fuchsia-500 to-violet-600">
-                      <div className="flex h-full w-full items-center justify-center rounded-full bg-[var(--bg-card)] text-sm font-bold">
-                        {(p.full_name || "ن").slice(0, 1)}
-                      </div>
+                      <img
+                        src={st.media_url}
+                        alt="قصة"
+                        className="h-full w-full rounded-full object-cover bg-[var(--bg-card)]"
+                      />
                     </div>
-                    <span className="max-w-16 truncate text-[11px]">{p.full_name}</span>
+                    <span className="max-w-16 truncate text-[11px]">
+                      {author?.full_name || "قصة"}
+                    </span>
                   </button>
-                ))}
+                );
+              })}
             </section>
 
             <form
@@ -395,9 +573,17 @@ export default function HomePage() {
               className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 space-y-2.5"
             >
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-600 text-xs font-bold text-white">
-                  {(myProfile?.full_name || userEmail || "ن").slice(0, 1).toUpperCase()}
-                </div>
+                {myProfile?.avatar_url ? (
+                  <img
+                    src={myProfile.avatar_url}
+                    alt="صورة الحساب"
+                    className="h-9 w-9 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-600 text-xs font-bold text-white">
+                    {(myProfile?.full_name || userEmail || "ن").slice(0, 1).toUpperCase()}
+                  </div>
+                )}
                 <input
                   type="text"
                   value={newPost}
@@ -407,25 +593,46 @@ export default function HomePage() {
                 />
               </div>
               <div className="flex items-center justify-between gap-2">
-                <label className="flex flex-1 items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-muted)]">
-                  <ImageIcon className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-violet-300 hover:bg-violet-950/40">
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  <span>{uploadingMedia ? "جاري الرفع..." : "رفع صورة"}</span>
                   <input
-                    type="url"
-                    value={newPostImage}
-                    onChange={(e) => setNewPostImage(e.target.value)}
-                    placeholder="رابط صورة اختياري..."
-                    className="w-full bg-transparent text-xs focus:outline-none"
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const url = await uploadToMediaBucket(f);
+                      if (url) setNewPostImage(url);
+                    }}
                   />
                 </label>
+                {newPostImage && (
+                  <button
+                    type="button"
+                    onClick={() => setNewPostImage("")}
+                    className="text-[11px] text-rose-300"
+                  >
+                    إزالة الصورة
+                  </button>
+                )}
                 <button
                   type="submit"
-                  disabled={posting}
+                  disabled={posting || uploadingMedia}
                   className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-purple-600 to-violet-700 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>نشر</span>
                 </button>
               </div>
+              {newPostImage && (
+                <img
+                  src={newPostImage}
+                  alt="معاينة"
+                  className="w-full max-h-48 rounded-xl object-cover border border-[var(--border-subtle)]"
+                />
+              )}
             </form>
 
             <section className="space-y-3">
@@ -436,24 +643,29 @@ export default function HomePage() {
               ) : (
                 posts.map((post) => {
                   const author = profiles[post.user_id];
+                  const postComments = commentsByPost[post.id] ?? [];
                   return (
                     <article
                       key={post.id}
                       className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3"
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-700/40 text-sm font-bold text-violet-200">
-                            {(author?.full_name || "م").slice(0, 1)}
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold">
-                              {author?.full_name || "عضو نبرة"}
-                            </p>
-                            <p className="text-[11px] text-[var(--text-muted)]">
-                              {new Date(post.created_at).toLocaleDateString("ar-SA")}
-                            </p>
-                          </div>
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-700/40 text-sm font-bold text-violet-200 overflow-hidden">
+                          {author?.avatar_url ? (
+                            <img
+                              src={author.avatar_url}
+                              alt={author.full_name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            (author?.full_name || "م").slice(0, 1)
+                          )}
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold">{author?.full_name || "عضو نبرة"}</p>
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            {new Date(post.created_at).toLocaleDateString("ar-SA")}
+                          </p>
                         </div>
                       </div>
                       {post.content && <p className="text-sm leading-relaxed">{post.content}</p>}
@@ -477,11 +689,13 @@ export default function HomePage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => router.push(`/chat/${post.user_id}`)}
+                          onClick={() =>
+                            setActiveCommentPostId((cur) => (cur === post.id ? null : post.id))
+                          }
                           className="inline-flex items-center gap-1.5 hover:text-violet-400"
                         >
                           <MessageCircle className="h-4 w-4" />
-                          <span>مراسلة</span>
+                          <span>{postComments.length}</span>
                         </button>
                         <button
                           type="button"
@@ -492,6 +706,40 @@ export default function HomePage() {
                           <span>مشاركة</span>
                         </button>
                       </div>
+
+                      {activeCommentPostId === post.id && (
+                        <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                          {postComments.map((c) => (
+                            <div
+                              key={c.id}
+                              className="rounded-xl bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                            >
+                              <span className="font-semibold text-violet-300 ml-1.5">
+                                {profiles[c.user_id]?.full_name || "عضو"}:
+                              </span>
+                              <span>{c.body}</span>
+                            </div>
+                          ))}
+                          <form
+                            onSubmit={(e) => handleAddComment(e, post.id)}
+                            className="flex gap-2"
+                          >
+                            <input
+                              type="text"
+                              value={commentText}
+                              onChange={(e) => setCommentText(e.target.value)}
+                              placeholder="اكتب تعليقاً..."
+                              className="flex-1 rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-violet-500"
+                            />
+                            <button
+                              type="submit"
+                              className="rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white"
+                            >
+                              إرسال
+                            </button>
+                          </form>
+                        </div>
+                      )}
                     </article>
                   );
                 })
@@ -523,8 +771,12 @@ export default function HomePage() {
                     onClick={() => router.push(`/chat/${p.id}`)}
                     className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-right hover:border-violet-500/50 transition"
                   >
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-purple-600 to-violet-800 text-sm font-bold text-white">
-                      {(p.full_name || "م").slice(0, 1)}
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-purple-600 to-violet-800 text-sm font-bold text-white overflow-hidden">
+                      {p.avatar_url ? (
+                        <img src={p.avatar_url} alt={p.full_name} className="h-full w-full object-cover" />
+                      ) : (
+                        (p.full_name || "م").slice(0, 1)
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold truncate">{p.full_name}</p>
@@ -553,9 +805,7 @@ export default function HomePage() {
                       key={req.id}
                       className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
                     >
-                      <span className="text-sm font-medium">
-                        {sender?.full_name || "مستخدم"}
-                      </span>
+                      <span className="text-sm font-medium">{sender?.full_name || "مستخدم"}</span>
                       <div className="flex gap-2">
                         <button
                           type="button"
@@ -634,7 +884,7 @@ export default function HomePage() {
             <div className="space-y-2">
               {allProfiles
                 .filter((p) =>
-                  `${p.full_name} ${p.username ?? ""}`
+                  `${p.full_name} ${p.username ?? ""} ${p.city ?? ""}`
                     .toLowerCase()
                     .includes(searchQuery.trim().toLowerCase())
                 )
@@ -656,19 +906,40 @@ export default function HomePage() {
         {tab === "profile" && (
           <section className="space-y-4">
             <div className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
-              <div className="h-28 bg-gradient-to-r from-violet-900 via-purple-700 to-fuchsia-700" />
+              <div className="h-28 bg-gradient-to-r from-violet-900 via-purple-700 to-fuchsia-700 overflow-hidden">
+                {myProfile?.cover_url && (
+                  <img src={myProfile.cover_url} alt="غلاف" className="h-full w-full object-cover" />
+                )}
+              </div>
               <div className="px-4 pb-4 -mt-10 space-y-3">
                 <div className="flex items-end justify-between">
-                  <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-[var(--bg-card)] bg-violet-600 text-2xl font-black text-white">
-                    {(myProfile?.full_name || userEmail || "ن").slice(0, 1).toUpperCase()}
+                  <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-[var(--bg-card)] bg-violet-600 text-2xl font-black text-white overflow-hidden">
+                    {myProfile?.avatar_url ? (
+                      <img
+                        src={myProfile.avatar_url}
+                        alt="الصورة الشخصية"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      (myProfile?.full_name || userEmail || "ن").slice(0, 1).toUpperCase()
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowSettings((v) => !v)}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-medium"
-                  >
-                    {showSettings ? "إغلاق الإعدادات" : "الإعدادات"}
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold text-white"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> تعديل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSettings((v) => !v)}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium"
+                    >
+                      {showSettings ? "إغلاق" : "الإعدادات"}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <h2 className="text-lg font-bold">
@@ -676,6 +947,7 @@ export default function HomePage() {
                   </h2>
                   <p className="text-xs text-[var(--text-muted)]">
                     {myProfile?.username ? `@${myProfile.username}` : userEmail}
+                    {myProfile?.city ? ` • ${myProfile.city}` : ""}
                   </p>
                   {myProfile?.bio && <p className="mt-1 text-xs">{myProfile.bio}</p>}
                 </div>
@@ -698,6 +970,79 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
+
+            {editingProfile && (
+              <form
+                onSubmit={handleSaveProfile}
+                className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5 text-xs"
+              >
+                <h3 className="text-sm font-bold">تعديل الملف الشخصي</h3>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="الاسم الكامل"
+                  className="w-full rounded-xl bg-[var(--bg-elevated)] px-3 py-2"
+                />
+                <input
+                  type="text"
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  placeholder="اسم المستخدم (بدون @)"
+                  className="w-full rounded-xl bg-[var(--bg-elevated)] px-3 py-2"
+                />
+                <input
+                  type="text"
+                  value={editCity}
+                  onChange={(e) => setEditCity(e.target.value)}
+                  placeholder="المدينة"
+                  className="w-full rounded-xl bg-[var(--bg-elevated)] px-3 py-2"
+                />
+                <textarea
+                  value={editBio}
+                  onChange={(e) => setEditBio(e.target.value)}
+                  placeholder="نبذة تعريفية"
+                  rows={2}
+                  className="w-full rounded-xl bg-[var(--bg-elevated)] px-3 py-2"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="cursor-pointer rounded-xl bg-[var(--bg-elevated)] px-3 py-2 text-center text-violet-300">
+                    رفع صورة شخصية
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const url = await uploadToMediaBucket(f);
+                        if (url) setEditAvatar(url);
+                      }}
+                    />
+                  </label>
+                  <label className="cursor-pointer rounded-xl bg-[var(--bg-elevated)] px-3 py-2 text-center text-violet-300">
+                    رفع صورة غلاف
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const url = await uploadToMediaBucket(f);
+                        if (url) setEditCover(url);
+                      }}
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-gradient-to-r from-purple-600 to-violet-700 py-2.5 font-semibold text-white"
+                >
+                  حفظ التعديلات
+                </button>
+              </form>
+            )}
 
             {showSettings && (
               <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
@@ -774,6 +1119,71 @@ export default function HomePage() {
           </section>
         )}
       </main>
+
+      {showStoryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleCreateStory}
+            className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#14121d] p-5 space-y-3 text-white"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold inline-flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-violet-400" /> إضافة قصة جديدة
+              </h3>
+              <button type="button" onClick={() => setShowStoryModal(false)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label className="block cursor-pointer rounded-xl border border-dashed border-violet-500/60 bg-[#0d0b14] p-4 text-center text-xs text-violet-300">
+              {uploadingMedia ? "جاري الرفع..." : "اختر صورة للقصة من الجهاز"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const url = await uploadToMediaBucket(f);
+                  if (url) setStoryUrl(url);
+                }}
+              />
+            </label>
+            {storyUrl && (
+              <img src={storyUrl} alt="قصة" className="w-full max-h-48 rounded-xl object-cover" />
+            )}
+            <input
+              type="text"
+              value={storyCaption}
+              onChange={(e) => setStoryCaption(e.target.value)}
+              placeholder="تعليق قصير (اختياري)"
+              className="w-full rounded-xl bg-[#0d0b14] px-3 py-2 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={!storyUrl || posting || uploadingMedia}
+              className="w-full rounded-xl bg-gradient-to-r from-purple-600 to-violet-700 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              نشر القصة
+            </button>
+          </form>
+        </div>
+      )}
+
+      {activeStory && (
+        <div
+          onClick={() => setActiveStory(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4 text-white"
+        >
+          <img
+            src={activeStory.media_url}
+            alt="عرض القصة"
+            className="max-h-[75dvh] w-full max-w-md rounded-2xl object-contain"
+          />
+          {activeStory.caption && (
+            <p className="mt-3 text-sm text-center">{activeStory.caption}</p>
+          )}
+        </div>
+      )}
 
       <BottomNav active={tab} onChange={setTab} />
     </div>
