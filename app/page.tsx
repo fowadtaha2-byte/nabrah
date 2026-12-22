@@ -4,6 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
+const asText = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
+const asRecord = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+const asComments = (v: unknown): Array<Record<string, unknown>> =>
+  Array.isArray(v) ? v.map(asRecord) : [];
+const asKey = (v: unknown, fallback: string | number): string | number =>
+  typeof v === "string" || typeof v === "number" ? v : fallback;
+
+
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const sb = url && key ? createClient(url, key) : null;
@@ -37,14 +46,14 @@ const purple: React.CSSProperties = {
 export default function NabrahApp() {
   const [tab, setTab] = useState<"home" | "chats" | "friends" | "profile">("home");
   const [uid, setUid] = useState<string | null>(null);
-  const [me, setMe] = useState<any>(null);
-  const [users, setUsers] = useState<any[]>([]);
-  const [posts, setPosts] = useState<any[]>([]);
-  const [stories, setStories] = useState<any[]>([]);
-  const [requests, setRequests] = useState<any[]>([]);
-  const [friends, setFriends] = useState<any[]>([]);
-  const [messages, setMessages] = useState<any[]>([]);
-  const [chatWith, setChatWith] = useState<any>(null);
+  const [me, setMe] = useState<Record<string, unknown> | null>(null);
+  const [users, setUsers] = useState<Record<string, unknown>[]>([]);
+  const [posts, setPosts] = useState<Record<string, unknown>[]>([]);
+  const [stories, setStories] = useState<Record<string, unknown>[]>([]);
+  const [requests, setRequests] = useState<Record<string, unknown>[]>([]);
+  const [friends, setFriends] = useState<Record<string, unknown>[]>([]);
+  const [messages, setMessages] = useState<Record<string, unknown>[]>([]);
+  const [chatWith, setChatWith] = useState<Record<string, unknown> | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -54,7 +63,7 @@ export default function NabrahApp() {
   const [chatText, setChatText] = useState("");
   const [commentText, setCommentText] = useState("");
   const [openComments, setOpenComments] = useState<string | null>(null);
-  const [activeStory, setActiveStory] = useState<any>(null);
+  const [activeStory, setActiveStory] = useState<Record<string, unknown> | null>(null);
   const [showPostBox, setShowPostBox] = useState(false);
   const [showStoryBox, setShowStoryBox] = useState(false);
   const [editProfile, setEditProfile] = useState(false);
@@ -135,31 +144,27 @@ export default function NabrahApp() {
       const comments = commentsResult.data || [];
 
       setPosts(
-        (postsResult.data || []).map((post: any) => ({
+        (postsResult.data || []).map((post: Record<string, unknown>) => ({
           ...post,
-          likes: likes.filter((like: any) => like.post_id === post.id).length,
+          likes: likes.filter((like: Record<string, unknown>) => like.post_id === post.id).length,
           liked: likes.some(
-            (like: any) => like.post_id === post.id && like.user_id === id
+            (like: Record<string, unknown>) => like.post_id === post.id && like.user_id === id
           ),
           comments: comments.filter(
-            (comment: any) => comment.post_id === post.id
+            (comment: Record<string, unknown>) => comment.post_id === post.id
           ),
         }))
       );
 
       setError("");
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("NABRA load error:", err);
-      setError(err?.message || "حدث خطأ أثناء تحميل البيانات");
+      setError(err instanceof Error ? err.message : "حدث خطأ أثناء تحميل البيانات");
     }
   }, []);
 
   useEffect(() => {
-    if (!sb) {
-      setError("إعدادات Supabase غير موجودة. تحقق من ملف البيئة.");
-      setLoading(false);
-      return;
-    }
+    if (!sb) { queueMicrotask(() => { setError("تعذر الاتصال بـ Supabase. تحقق من متغيرات البيئة."); setLoading(false); }); return; }
 
     let active = true;
 
@@ -230,7 +235,7 @@ export default function NabrahApp() {
           filter: `receiver_id=eq.${uid}`,
         },
         (payload) => {
-          const message = payload.new as any;
+          const message = payload.new as Record<string, unknown>;
           setMessages((old) => [...old, message]);
         }
       )
@@ -284,7 +289,7 @@ export default function NabrahApp() {
     await loadData(uid);
   }
 
-  async function toggleLike(post: any) {
+  async function toggleLike(post: Record<string, unknown>) {
     if (!sb || !uid) return;
 
     if (post.liked) {
@@ -301,7 +306,7 @@ export default function NabrahApp() {
     await loadData(uid);
   }
 
-  async function addComment(e: React.FormEvent, postId: string) {
+  async function addComment(e: React.FormEvent, postId: string | number ) {
     e.preventDefault();
     if (!sb || !uid || !commentText.trim()) return;
 
@@ -320,7 +325,7 @@ export default function NabrahApp() {
     await loadData(uid);
   }
 
-  async function sendRequest(targetId: string) {
+  async function sendRequest(targetId: unknown) {
     if (!sb || !uid || targetId === uid) return;
 
     const { error } = await sb.from("friend_requests").insert({
@@ -337,7 +342,7 @@ export default function NabrahApp() {
     await loadData(uid);
   }
 
-  async function acceptRequest(request: any) {
+  async function acceptRequest(request: Record<string, unknown>) {
     if (!sb || !uid) return;
 
     const { error } = await sb
@@ -529,7 +534,7 @@ export default function NabrahApp() {
 
               {stories.map((story) => (
                 <button
-                  key={story.id}
+                  key={asKey(story.id, 0)}
                   onClick={() => setActiveStory(story)}
                   style={{
                     background: "transparent",
@@ -547,9 +552,9 @@ export default function NabrahApp() {
                     placeItems: "center",
                     margin: "auto",
                   }}>
-                    {(story.profiles?.full_name || "ن").slice(0, 1)}
+                    {asText((story.profiles as Record<string, unknown> | undefined)?.full_name || "ن").slice(0, 1)}
                   </div>
-                  <small>{story.profiles?.full_name || "مستخدم"}</small>
+                  <small>{asText((story.profiles as Record<string, unknown> | undefined)?.full_name) || "مستخدم"}</small>
                 </button>
               ))}
             </section>
@@ -570,10 +575,10 @@ export default function NabrahApp() {
             {activeStory && (
               <div style={panel}>
                 <button onClick={() => setActiveStory(null)} style={purple}>إغلاق</button>
-                <h3>{activeStory.profiles?.full_name}</h3>
-                <p>{activeStory.caption}</p>
-                {activeStory.media_url && (
-                  <img src={activeStory.media_url} alt="" style={{ width: "100%", borderRadius: 12 }} />
+                <h3>{asText(asRecord(activeStory.profiles).full_name)}</h3>
+                <p>{asText(activeStory.caption)}</p>
+                {Boolean(activeStory.media_url) && (
+                  <img src={asText(activeStory.media_url)} alt="" style={{ width: "100%", borderRadius: 12 }} />
                 )}
               </div>
             )}
@@ -583,47 +588,47 @@ export default function NabrahApp() {
             )}
 
             {posts.map((post) => (
-              <article key={post.id} style={panel}>
-                <strong>{post.profiles?.full_name || "مستخدم"}</strong>
-                <p>{post.content}</p>
+              <article key={asKey(post?.id, 0)} style={panel}>
+                <strong>{asText(asRecord(post.profiles).full_name) || "مستخدم"}</strong>
+                <p>{asText(post?.content)}</p>
 
-                {post.media_url && post.media_type === "image" && (
+                {Boolean(post.media_url) && post.media_type === "image" && (
                   <img
-                    src={post.media_url}
+                    src={asText(post?.media_url)}
                     alt=""
                     style={{ width: "100%", borderRadius: 12 }}
                   />
                 )}
 
-                {post.media_url && post.media_type === "video" && (
-                  <video src={post.media_url} controls style={{ width: "100%" }} />
+                {Boolean(post.media_url) && post.media_type === "video" && (
+                  <video src={asText(post?.media_url)} controls style={{ width: "100%" }} />
                 )}
 
                 <div style={{ display: "flex", gap: 18, marginTop: 10 }}>
                   <button
                     onClick={() => toggleLike(post)}
-                    style={{ background: "none", border: 0, color: post.liked ? "#ec4899" : "#ccc" }}
+                    style={{ background: "none", border: 0, color: Boolean(post.liked) ? "#ec4899" : "#ccc" }}
                   >
-                    ♥ {post.likes}
+                    ♥ {asText(post.likes)}
                   </button>
                   <button
-                    onClick={() => setOpenComments(openComments === post.id ? null : post.id)}
+                    onClick={() => setOpenComments((prev) => { const k = String(post.id ?? ''); return prev === k ? null : k; })}
                     style={{ background: "none", border: 0, color: "#ccc" }}
                   >
-                    💬 {post.comments.length}
+                    💬 {asComments(post.comments).length}
                   </button>
                 </div>
 
                 {openComments === post.id && (
                   <div style={{ marginTop: 10 }}>
-                    {post.comments.map((comment: any) => (
-                      <p key={comment.id} style={{ background: "#0f0d17", padding: 8, borderRadius: 8 }}>
-                        <strong>{comment.profiles?.full_name}: </strong>
-                        {comment.body}
+                    {asComments(post.comments).map((comment) => (
+                      <p key={asKey(comment.id, 0)} style={{ background: "#0f0d17", padding: 8, borderRadius: 8 }}>
+                        <strong>{asText(asRecord(comment.profiles).full_name)}: </strong>
+                        {asText(comment.body)}
                       </p>
                     ))}
 
-                    <form onSubmit={(e) => addComment(e, post.id)} style={{ display: "flex", gap: 6 }}>
+                    <form onSubmit={(e) => addComment(e, asKey(post.id, 0))} style={{ display: "flex", gap: 6 }}>
                       <input
                         value={commentText}
                         onChange={(e) => setCommentText(e.target.value)}
@@ -646,7 +651,7 @@ export default function NabrahApp() {
             {chatWith ? (
               <div style={panel}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <strong>{chatWith.full_name}</strong>
+                  <strong>{asText(chatWith.full_name)}</strong>
                   <button style={purple} onClick={() => setChatWith(null)}>رجوع</button>
                 </div>
 
@@ -658,7 +663,7 @@ export default function NabrahApp() {
                     )
                     .map((message) => (
                       <div
-                        key={message.id}
+                        key={asKey(message.id, 0)}
                         style={{
                           background: message.sender_id === uid ? "#6d28d9" : "#252036",
                           padding: 10,
@@ -668,7 +673,7 @@ export default function NabrahApp() {
                           marginRight: message.sender_id === uid ? "auto" : 0,
                         }}
                       >
-                        {message.content}
+                        {asText(message.content)}
                       </div>
                     ))}
                 </div>
@@ -686,11 +691,11 @@ export default function NabrahApp() {
             ) : (
               users.filter((u) => u.id !== uid).map((user) => (
                 <button
-                  key={user.id}
+                  key={asKey(user.id, 0)}
                   onClick={() => setChatWith(user)}
                   style={{ ...panel, width: "100%", color: "#fff", textAlign: "right" }}
                 >
-                  {user.full_name}
+                  {asText(user.full_name)}
                   <span style={{ float: "left", color: "#c084fc" }}>مراسلة</span>
                 </button>
               ))
@@ -709,12 +714,12 @@ export default function NabrahApp() {
             </div>
 
             {friendTab === "all" && friendUsers.map((user) => (
-              <div key={user.id} style={panel}>{user.full_name}</div>
+              <div key={asKey(user.id, 0)} style={panel}>{asText(user.full_name)}</div>
             ))}
 
             {friendTab === "requests" && incomingRequests.map((request) => (
-              <div key={request.id} style={{ ...panel, display: "flex", justifyContent: "space-between" }}>
-                <span>{users.find((u) => u.id === request.sender_id)?.full_name || "مستخدم"}</span>
+              <div key={asKey(request.id, 0)} style={{ ...panel, display: "flex", justifyContent: "space-between" }}>
+                <span>{asText(asRecord(users.find((u) => u.id === request.sender_id)).full_name) || "مستخدم"}</span>
                 <button style={purple} onClick={() => acceptRequest(request)}>قبول</button>
               </div>
             ))}
@@ -728,9 +733,9 @@ export default function NabrahApp() {
                   style={{ ...field, marginBottom: 10 }}
                 />
                 {suggestions.map((user) => (
-                  <div key={user.id} style={{ ...panel, display: "flex", justifyContent: "space-between" }}>
-                    <span>{user.full_name}</span>
-                    <button style={purple} onClick={() => sendRequest(user.id)}>إضافة</button>
+                  <div key={asKey(user.id, 0)} style={{ ...panel, display: "flex", justifyContent: "space-between" }}>
+                    <span>{asText(user.full_name)}</span>
+                    <button style={purple} onClick={() => sendRequest(asKey(user.id, ""))}>إضافة</button>
                   </div>
                 ))}
               </>
@@ -741,8 +746,8 @@ export default function NabrahApp() {
         {tab === "profile" && me && (
           <section style={{ textAlign: "center" }}>
             <div style={panel}>
-              <h2>{me.full_name}</h2>
-              <p style={{ color: "#aaa" }}>{me.bio}</p>
+              <h2>{asText(me.full_name)}</h2>
+              <p style={{ color: "#aaa" }}>{asText(me?.bio)}</p>
 
               <div style={{ display: "flex", justifyContent: "space-around", margin: "18px 0" }}>
                 <div>{myPosts.length}<small style={{ display: "block" }}>منشورات</small></div>
@@ -774,11 +779,11 @@ export default function NabrahApp() {
             </div>
 
             {profileTab === "posts" && myPosts.map((post) => (
-              <div key={post.id} style={{ ...panel, textAlign: "right" }}>{post.content}</div>
+              <div key={asKey(post?.id, 0)} style={{ ...panel, textAlign: "right" }}>{asText(post?.content)}</div>
             ))}
 
             {profileTab === "photos" && myPosts.filter((post) => post.media_url && post.media_type === "image").map((post) => (
-              <img key={post.id} src={post.media_url} alt="" style={{ width: "100%", borderRadius: 12, marginBottom: 8 }} />
+              <img key={asKey(post?.id, 0)} src={asText(post?.media_url)} alt="" style={{ width: "100%", borderRadius: 12, marginBottom: 8 }} />
             ))}
           </section>
         )}

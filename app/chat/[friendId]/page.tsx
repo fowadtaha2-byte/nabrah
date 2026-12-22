@@ -1,13 +1,10 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+
 
 type Message = {
   id: string;
@@ -26,6 +23,7 @@ type FriendProfile = {
 };
 
 function ChatContent() {
+  const supabase = useMemo(() => getSupabaseClient(), []);
   const params = useParams<{ friendId: string }>();
   const router = useRouter();
   const friendId = params?.friendId;
@@ -50,6 +48,26 @@ function ChatContent() {
     type: 'audio' | 'video';
     from: string;
   } | null>(null);
+  const startRingtone = useCallback(() => {
+    try {
+      const audio = ringtoneRef.current ?? new Audio("/sounds/ringtone.mp3");
+      audio.loop = true;
+      audio.currentTime = 0;
+      ringtoneRef.current = audio;
+      void audio.play().catch(() => {});
+    } catch {}
+  }, []);
+
+  const stopRingtone = useCallback(() => {
+    try {
+      const audio = ringtoneRef.current;
+      if (audio) {
+        audio.pause();
+        audio.currentTime = 0;
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
     audioToneRef.current = new Audio('/sounds/message-tone.mp3');
     const unlock = () => {
@@ -74,11 +92,13 @@ function ChatContent() {
   useEffect(() => {
     if (!friendId) return;
     let active = true;
-    let dbCh: ReturnType<typeof supabase.channel> | null = null;
-    let callCh: ReturnType<typeof supabase.channel> | null = null;
+    let dbCh: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    let callCh: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
 
     async function init() {
-      const { data: authData } = await supabase.auth.getUser();
+      const sb = supabase;
+    if (!sb) return;
+    const { data: authData } = await sb.auth.getUser();
       const me = authData.user?.id ?? null;
       if (!active || !me) return;
       setCurrentUserId(me);
@@ -99,7 +119,7 @@ function ChatContent() {
 
       dbCh = supabase
         .channel(`chat-${me}-${friendId}`)
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload: Record<string, unknown>) => {
           const m = payload.new as Message;
           const ok = (m.sender_id === me && m.receiver_id === friendId) || (m.sender_id === friendId && m.receiver_id === me);
           if (!ok) return;
@@ -128,16 +148,18 @@ function ChatContent() {
     init();
     return () => {
       active = false;
-      if (dbCh) supabase.removeChannel(dbCh);
-      if (callCh) supabase.removeChannel(callCh);
+      if (dbCh) void supabase?.removeChannel(dbCh);
+      if (callCh) void supabase?.removeChannel(callCh);
     };
   }, [friendId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, supabase]);
 
   async function sendTextMessage(e: React.FormEvent) {
+    const sb = supabase;
+    if (!sb) return;
     e.preventDefault();
     if (!currentUserId || !friendId || !text.trim() || sending) return;
     setSending(true);
@@ -155,6 +177,8 @@ function ChatContent() {
   }
 
   async function startRecording() {
+    const sb = supabase;
+    if (!sb) return;
     if (!currentUserId || !friendId || isRecording) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -169,9 +193,9 @@ function ChatContent() {
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' });
         const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
         const path = `${currentUserId}/${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('voice-messages').upload(path, blob, { contentType: blob.type });
+        const { error: upErr } = await sb.storage.from('voice-messages').upload(path, blob, { contentType: blob.type });
         if (upErr) return;
-        const { data: urlData } = supabase.storage.from('voice-messages').getPublicUrl(path);
+        const { data: urlData } = sb.storage.from('voice-messages').getPublicUrl(path);
         const { data: ins } = await supabase
           .from('messages')
           .insert({ sender_id: currentUserId, receiver_id: friendId, content: 'رسالة صوتية', audio_url: urlData.publicUrl, audio_duration: dur })
@@ -195,41 +219,31 @@ function ChatContent() {
   }
 
   async function sendSignal(action: 'incoming' | 'accepted' | 'rejected' | 'ended', callType: 'audio' | 'video' = 'audio') {
+    const sb = supabase;
+    if (!sb) return;
     if (!currentUserId || !friendId) return;
     const room = [currentUserId, friendId].sort().join('-');
-    const ch = supabase.channel(`call-${room}`);
-    await ch.subscribe(async (st) => {
+    const ch = sb.channel(`call-${room}`);
+    await ch.subscribe(async (st: string) => {
       if (st === 'SUBSCRIBED') {
         await ch.send({ type: 'broadcast', event: 'call-signal', payload: { action, callType, targetUserId: friendId, senderName: 'مستخدم نبرة' } });
-        supabase.removeChannel(ch);
+        sb.removeChannel(ch);
       }
     });
   }
 
-  function startRingtone() {
-    try {
-      if (!ringtoneRef.current) {
-        ringtoneRef.current = new Audio("/sounds/ringtone.mp3");
-        ringtoneRef.current.loop = true;
-      }
-      ringtoneRef.current.currentTime = 0;
-      void ringtoneRef.current.play().catch(() => {});
-    } catch {}
-  }
-  function stopRingtone() {
-    try {
-      if (ringtoneRef.current) {
-        ringtoneRef.current.pause();
-        ringtoneRef.current.currentTime = 0;
-      }
-    } catch {}
-  }
+  
+  
   async function startCall(callType: 'audio' | 'video') {
+    const sb = supabase;
+    if (!sb) return;
     setCallStatus(callType === 'video' ? 'جاري الاتصال (فيديو)...' : 'جاري الاتصال (صوتي)...');
     await sendSignal('incoming', callType);
   }
 
   async function acceptCall() {
+    const sb = supabase;
+    if (!sb) return;
     stopRingtone();
     if (!incomingCall) return;
     const t = incomingCall.type;
@@ -239,6 +253,8 @@ function ChatContent() {
   }
 
   async function endCall() {
+    const sb = supabase;
+    if (!sb) return;
     stopRingtone();
     const t = incomingCall?.type ?? 'audio';
     setIncomingCall(null);
@@ -313,8 +329,15 @@ function ChatContent() {
   );
 }
 
+function getSupabaseClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key);
+}
+
 export default function ChatPage() {
-  return (
+return (
     <Suspense fallback={<div className="p-4 text-center text-white">جاري تحميل الدردشة...</div>}>
       <ChatContent />
     </Suspense>

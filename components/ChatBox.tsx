@@ -30,10 +30,7 @@ export default function ChatBox() {
   }, [supabaseUrl, supabaseAnonKey]);
 
   useEffect(() => {
-    if (!supabase) {
-      setErrorMsg("إعدادات Supabase غير مكتملة في متغيرات البيئة.");
-      return;
-    }
+    if (!supabase) return;
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
@@ -75,10 +72,7 @@ export default function ChatBox() {
     e.preventDefault();
     setErrorMsg("");
 
-    if (!supabase) {
-      setErrorMsg("تعذر الاتصال بقاعدة البيانات: تحقق من متغيرات البيئة.");
-      return;
-    }
+    if (!supabase) return;
 
     const cleanText = text.trim();
     if (!cleanText) return;
