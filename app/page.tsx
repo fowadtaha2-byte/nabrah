@@ -1,343 +1,821 @@
 "use client";
+
 import Link from "next/link";
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
-function getSupabaseClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return null;
-  return createClient(url, key);
-}
-const sb = getSupabaseClient();
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const sb = url && key ? createClient(url, key) : null;
+
+const panel: React.CSSProperties = {
+  background: "#171422",
+  border: "1px solid #2a233d",
+  borderRadius: 16,
+  padding: 12,
+  marginBottom: 10,
+};
+
+const field: React.CSSProperties = {
+  background: "#0f0d17",
+  color: "#fff",
+  border: "1px solid #2e2547",
+  borderRadius: 10,
+  padding: 10,
+  width: "100%",
+};
+
+const purple: React.CSSProperties = {
+  background: "#8b3dff",
+  color: "#fff",
+  border: "none",
+  borderRadius: 10,
+  padding: "9px 14px",
+  cursor: "pointer",
+};
 
 export default function NabrahApp() {
   const [tab, setTab] = useState<"home" | "chats" | "friends" | "profile">("home");
-  const [friendSearch, setFriendSearch] = useState("");
-  const [sentIds, setSentIds] = useState<string[]>([]);
-  const [globalBanner, setGlobalBanner] = useState<{ title: string; body: string; href?: string; isCall?: boolean } | null>(null);
-  const [fTab, setFTab] = useState<"all" | "req" | "sug">("all");
-  const [pTab, setPTab] = useState<"posts" | "photos" | "videos">("posts");
   const [uid, setUid] = useState<string | null>(null);
   const [me, setMe] = useState<any>(null);
   const [users, setUsers] = useState<any[]>([]);
   const [posts, setPosts] = useState<any[]>([]);
   const [stories, setStories] = useState<any[]>([]);
+  const [requests, setRequests] = useState<any[]>([]);
   const [friends, setFriends] = useState<any[]>([]);
-  const [msgs, setMsgs] = useState<any[]>([]);
+  const [messages, setMessages] = useState<any[]>([]);
   const [chatWith, setChatWith] = useState<any>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [postText, setPostText] = useState("");
   const [postImg, setPostImg] = useState("");
   const [storyText, setStoryText] = useState("");
   const [chatText, setChatText] = useState("");
   const [commentText, setCommentText] = useState("");
   const [openComments, setOpenComments] = useState<string | null>(null);
+  const [activeStory, setActiveStory] = useState<any>(null);
   const [showPostBox, setShowPostBox] = useState(false);
   const [showStoryBox, setShowStoryBox] = useState(false);
-  const [activeStory, setActiveStory] = useState<any>(null);
   const [editProfile, setEditProfile] = useState(false);
   const [editName, setEditName] = useState("");
   const [editBio, setEditBio] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [friendSearch, setFriendSearch] = useState("");
+  const [friendTab, setFriendTab] = useState<"all" | "requests" | "suggestions">("all");
+  const [profileTab, setProfileTab] = useState<"posts" | "photos">("posts");
 
-  const loadData = useCallback(async (id: string, email?: string, metaName?: string) => {
+  const loadData = useCallback(async (id: string) => {
     if (!sb) return;
-    let { data: prof } = await sb.from("profiles").select("*").eq("id", id).maybeSingle();
-    if (!prof) {
-      const display = metaName || (email ? email.split("@")[0] : "مستخدم");
-      const { data: created } = await sb.from("profiles").insert({ id, email: email ?? null, full_name: display, username: `u_${id.slice(0, 5)}`, bio: "أهلاً بكم في نبرة" }).select("*").single();
-      prof = created;
+
+    try {
+      const profileResult = await sb
+        .from("profiles")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
+
+      if (profileResult.error) throw profileResult.error;
+
+      let profile = profileResult.data;
+
+      if (!profile) {
+        const { data: authData } = await sb.auth.getUser();
+        const user = authData.user;
+
+        const { data, error: insertError } = await sb
+          .from("profiles")
+          .insert({
+            id,
+            email: user?.email ?? "",
+            full_name:
+              user?.user_metadata?.full_name ||
+              user?.email?.split("@")[0] ||
+              "مستخدم نبرة",
+            username: `user_${id.slice(0, 8)}`,
+          })
+          .select("*")
+          .single();
+
+        if (insertError) throw insertError;
+        profile = data;
+      }
+
+      setMe(profile);
+      setEditName(profile.full_name || "");
+      setEditBio(profile.bio || "");
+
+      const [usersResult, postsResult, likesResult, commentsResult, storiesResult, requestsResult, friendsResult, messagesResult] =
+        await Promise.all([
+          sb.from("profiles").select("*").order("updated_at", { ascending: false }),
+          sb.from("posts").select("*, profiles!posts_author_id_fkey(*)").order("created_at", { ascending: false }),
+          sb.from("post_likes").select("*"),
+          sb.from("post_comments").select("*, profiles!post_comments_author_id_fkey(*)").order("created_at", { ascending: true }),
+          sb.from("stories").select("*, profiles!stories_author_id_fkey(*)").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }),
+          sb.from("friend_requests").select("*").or(`sender_id.eq.${id},receiver_id.eq.${id}`),
+          sb.from("friendships").select("*").or(`user_id.eq.${id},friend_id.eq.${id}`),
+          sb.from("messages").select("*").or(`sender_id.eq.${id},receiver_id.eq.${id}`).order("created_at", { ascending: true }),
+        ]);
+
+      if (usersResult.error) throw usersResult.error;
+      if (postsResult.error) throw postsResult.error;
+      if (likesResult.error) throw likesResult.error;
+      if (commentsResult.error) throw commentsResult.error;
+      if (storiesResult.error) throw storiesResult.error;
+      if (requestsResult.error) throw requestsResult.error;
+      if (friendsResult.error) throw friendsResult.error;
+      if (messagesResult.error) throw messagesResult.error;
+
+      setUsers(usersResult.data || []);
+      setStories(storiesResult.data || []);
+      setRequests(requestsResult.data || []);
+      setFriends(friendsResult.data || []);
+      setMessages(messagesResult.data || []);
+
+      const likes = likesResult.data || [];
+      const comments = commentsResult.data || [];
+
+      setPosts(
+        (postsResult.data || []).map((post: any) => ({
+          ...post,
+          likes: likes.filter((like: any) => like.post_id === post.id).length,
+          liked: likes.some(
+            (like: any) => like.post_id === post.id && like.user_id === id
+          ),
+          comments: comments.filter(
+            (comment: any) => comment.post_id === post.id
+          ),
+        }))
+      );
+
+      setError("");
+    } catch (err: any) {
+      console.error("NABRA load error:", err);
+      setError(err?.message || "حدث خطأ أثناء تحميل البيانات");
     }
-    if (prof) { setMe(prof); setEditName(prof.full_name); setEditBio(prof.bio ?? ""); }
-    let uList: any = null; try { const res = await sb.from("profiles").select("*").order("created_at", { ascending: false }); if (!res.error) uList = res.data; } catch {}
-    if (uList) setUsers(uList);
-    let sList: any = null; try { const res = await sb.from("stories").select("*, profiles(*)").order("created_at", { ascending: false }); if (!res.error) sList = res.data; } catch {}
-    if (sList) setStories(sList);
-    let pList: any = null; try { const res = await sb.from("posts").select("*, profiles(*)").order("created_at", { ascending: false }); if (!res.error) pList = res.data; } catch {}
-    let lList: any = null; try { const res = await sb.from("post_likes").select("*"); if (!res.error) lList = res.data; } catch {}
-    let cList: any = null; try { const res = await sb.from("post_comments").select("*, profiles(*)").order("created_at", { ascending: true }); if (!res.error) cList = res.data; } catch {}
-    if (pList) {
-      setPosts(pList.map((p: any) => {
-        const pl = (lList ?? []).filter((l: any) => l.post_id === p.id);
-        return { ...p, likes: pl.length, liked: pl.some((l: any) => l.user_id === id), comments: (cList ?? []).filter((c: any) => c.post_id === p.id) };
-      }));
-    }
-    const { data: fList } = await sb!.from("friendships").select("*").or(`requester_id.eq.${id},addressee_id.eq.${id}`);
-    if (fList) setFriends(fList);
-    const { data: mList } = await sb!.from("direct_messages").select("*").or(`sender_id.eq.${id},receiver_id.eq.${id}`).order("created_at", { ascending: true });
-    if (mList) setMsgs(mList);
   }, []);
 
   useEffect(() => {
-    if (!sb) return;
-sb.auth.getSession().then(async ({ data }) => {
-    if (!sb) return;
-      let u = data.session?.user;
-      if (!u && sb) {
-        const r = await sb.auth.getUser().catch(() => ({ data: { user: null } }));
-        u = r.data?.user ?? undefined;
+    if (!sb) {
+      setError("إعدادات Supabase غير موجودة. تحقق من ملف البيئة.");
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    const checkSession = async () => {
+      const { data, error: sessionError } = await sb.auth.getSession();
+
+      if (!active) return;
+
+      if (sessionError) {
+        setError(sessionError.message);
+        setLoading(false);
+        return;
       }
-      if (!u) {
-        await new Promise((res) => setTimeout(res, 400));
-        if (sb) {
-          const retry = await sb.auth.getSession().catch(() => ({ data: { session: null } }));
-          u = retry.data?.session?.user;
+
+      const user = data.session?.user;
+
+      if (user) {
+        setUid(user.id);
+        await loadData(user.id);
+      }
+
+      if (active) setLoading(false);
+    };
+
+    void checkSession();
+
+    const { data: listener } = sb.auth.onAuthStateChange(
+      async (_event, session) => {
+        if (!active) return;
+
+        const user = session?.user;
+
+        if (user) {
+          setUid(user.id);
+          await loadData(user.id);
+        } else {
+          setUid(null);
+          setMe(null);
+          setUsers([]);
+          setPosts([]);
+          setStories([]);
+          setFriends([]);
+          setRequests([]);
+          setMessages([]);
         }
+
+        if (active) setLoading(false);
       }
-      if (u) { setUid(u.id); loadData(u.id, u.email, u.user_metadata?.full_name).finally(() => setLoading(false)); }
-      else setLoading(false);
-    });
-    const { data: sub } = sb!.auth.onAuthStateChange((_e, s) => {
-      const u = s?.user;
-      if (u) { setUid(u.id); loadData(u.id, u.email, u.user_metadata?.full_name); }
-      else { setUid(null); setMe(null); }
-    });
+    );
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [loadData]);
+
   useEffect(() => {
     if (!sb || !uid) return;
-    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
-      if (typeof Notification !== "undefined" && typeof Notification.requestPermission === "function") { void Notification.requestPermission().catch(() => {}); }
-    }
-    const ch = sb.channel("global-alerts-listener")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `receiver_id=eq.${uid}` }, (payload: any) => {
-        const msg = payload?.new;
-        if (!msg || msg.sender_id === uid) return;
-        try { const a = typeof window !== "undefined" ? new Audio("/sounds/message-tone.mp3") : undefined; if (a) void a.play().catch(() => {}); } catch {}
-        const txt = msg.audio_url ? "رسالة صوتية جديدة" : (msg.content || "رسالة جديدة");
-        setGlobalBanner({ title: "رسالة جديدة", body: txt, href: `/chat/${msg.sender_id}` });
-        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
-          try { if (typeof Notification !== "undefined" && Notification.permission === "granted") { try { if (typeof Notification !== "undefined" && Notification.permission === "granted") { new Notification("رسالة جديدة - نبضة", { body: txt }); } } catch {} } } catch {}
+
+    const channel = sb
+      .channel(`nabra-messages-${uid}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "messages",
+          filter: `receiver_id=eq.${uid}`,
+        },
+        (payload) => {
+          const message = payload.new as any;
+          setMessages((old) => [...old, message]);
         }
-      })
-      .on("broadcast", { event: "call-signal" }, ({ payload }: any) => {
-        if (!payload || payload.targetUserId !== uid || payload.action !== "incoming") return;
-        try { const r = typeof window !== "undefined" ? new Audio("/sounds/ringtone.mp3") : undefined; if (r) { r.loop = true; void r.play().catch(() => {}); } setTimeout(() => { if (r) { r.pause(); r.currentTime = 0; } }, 20000); } catch {}
-        const label = payload.callType === "video" ? "مكالمة فيديو واردة" : "مكالمة صوتية واردة";
-        setGlobalBanner({ title: label, body: payload.senderName || "صديق", href: payload.senderId ? `/chat/${payload.senderId}` : undefined, isCall: true });
-        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
-          try { if (typeof Notification !== "undefined" && Notification.permission === "granted") { try { if (typeof Notification !== "undefined" && Notification.permission === "granted") { new Notification(label, { body: payload.senderName || "مكالمة واردة على نبضة" }); } } catch {} } } catch {}
-        }
-      })
+      )
       .subscribe();
-    return () => { void sb.removeChannel(ch); };
-  }, [sb, uid]);
 
-    return () => sub.subscription.unsubscribe();
-  }, [loadData]);
+    return () => {
+      void sb.removeChannel(channel);
+    };
+  }, [uid]);
+
   async function addPost(e: React.FormEvent) {
-    if (!sb) return;
-e.preventDefault();
-    if (!uid || !postText.trim()) return;
-    await sb.from("posts").insert({ user_id: uid, content: postText.trim(), image_url: postImg.trim() || null });
-    setPostText(""); setPostImg(""); setShowPostBox(false); loadData(uid);
-  }
-  async function addStory(e: React.FormEvent) {
-    if (!sb) return;
-e.preventDefault();
-    if (!uid || !storyText.trim()) return;
-    await sb.from("stories").insert({ user_id: uid, caption: storyText.trim() });
-    setStoryText(""); setShowStoryBox(false); loadData(uid);
-  }
-  async function toggleLike(p: any) {
-    if (!sb) return;
-if (!uid) return;
-    if (p.liked) await sb.from("post_likes").delete().match({ post_id: p.id, user_id: uid });
-    else await sb.from("post_likes").insert({ post_id: p.id, user_id: uid });
-    loadData(uid);
-  }
-  async function addComment(e: React.FormEvent, postId: string) {
-    if (!sb) return;
-e.preventDefault();
-    if (!uid || !commentText.trim()) return;
-    await sb.from("post_comments").insert({ post_id: postId, user_id: uid, content: commentText.trim() });
-    setCommentText(""); loadData(uid);
-  }
-  async function sendReq(targetId: string) {
-    if (!sb) return;
-    setSentIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
-if (!uid) return;
-    await sb.from("friendships").insert({ requester_id: uid, addressee_id: targetId, status: "pending" });
-    loadData(uid);
-  }
-  async function acceptReq(id: string) {
-    if (!sb) return;
-    setFriends((prev: any[]) => prev.map((f) => (f.id === id ? { ...f, status: "accepted" } : f)));
-if (!uid) return;
-    await sb.from("friendships").update({ status: "accepted" }).eq("id", id);
-    loadData(uid);
-  }
-  async function sendMsg(e: React.FormEvent) {
-    if (!sb) return;
-e.preventDefault();
-    if (!uid || !chatWith || !chatText.trim()) return;
-    await sb.from("direct_messages").insert({ sender_id: uid, receiver_id: chatWith.id, content: chatText.trim() });
-    setChatText(""); loadData(uid);
-  }
-  async function saveProfile(e: React.FormEvent) {
-    if (!sb) return;
-e.preventDefault();
-    if (!uid) return;
-    await sb.from("profiles").update({ full_name: editName.trim() || "مستخدم", bio: editBio.trim() }).eq("id", uid);
-    setEditProfile(false); loadData(uid);
+    e.preventDefault();
+    if (!sb || !uid || !postText.trim()) return;
+
+    const { error } = await sb.from("posts").insert({
+      author_id: uid,
+      content: postText.trim(),
+      media_url: postImg.trim(),
+      media_type: postImg.trim() ? "image" : "none",
+    });
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setPostText("");
+    setPostImg("");
+    setShowPostBox(false);
+    await loadData(uid);
   }
 
-  if (loading) return <div style={{ minHeight: "100vh", background: "#0d0b14", color: "#fff", display: "grid", placeItems: "center" }}>جاري تحميل نبرة...</div>;
-  if (!uid) // Global messages & call notifications listener
-  return (
-    <div style={{ minHeight: "100vh", background: "#0d0b14", color: "#fff", display: "grid", placeItems: "center", padding: 20, direction: "rtl" }}>
-          {globalBanner && (<div style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 14, background: globalBanner.isCall ? "#7c2d12" : "#2e1065", border: "1px solid #a855f7", color: "#fff" }}><div><div style={{ fontWeight: 700, fontSize: 13 }}>{globalBanner.title}</div><div style={{ fontSize: 12, opacity: 0.9 }}>{globalBanner.body}</div></div><div style={{ display: "flex", gap: 6 }}>{globalBanner.href && (<a href={globalBanner.href} style={{ padding: "6px 10px", borderRadius: 10, background: "#8b3dff", color: "#fff", textDecoration: "none", fontSize: 12 }}>فتح</a>)}<button type="button" onClick={() => setGlobalBanner(null)} style={{ padding: "6px 10px", borderRadius: 10, border: "none", background: "#171422", color: "#fff", fontSize: 12 }}>إغلاق</button></div></div>)}
-      <div style={{ width: "100%", maxWidth: 380, background: "#171422", border: "1px solid #2e2547", borderRadius: 22, padding: 24, textAlign: "center" }}>
-        <h1 style={{ color: "#a855f7", marginTop: 0 }}>نبرة</h1>
-        <p style={{ color: "#a7a0bd" }}>مرحبًا بك في مجتمع نبرة الحقيقي.</p>
-        <Link href="/login" style={{ display: "block", background: "#8b3dff", color: "#fff", padding: 12, borderRadius: 12, textDecoration: "none", fontWeight: 700 }}>تسجيل الدخول / إنشاء حساب</Link>
-      </div>
-    </div>
+  async function addStory(e: React.FormEvent) {
+    e.preventDefault();
+    if (!sb || !uid || !storyText.trim()) return;
+
+    const { error } = await sb.from("stories").insert({
+      author_id: uid,
+      caption: storyText.trim(),
+      media_url: "",
+      media_type: "image",
+    });
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setStoryText("");
+    setShowStoryBox(false);
+    await loadData(uid);
+  }
+
+  async function toggleLike(post: any) {
+    if (!sb || !uid) return;
+
+    if (post.liked) {
+      await sb.from("post_likes").delete()
+        .eq("post_id", post.id)
+        .eq("user_id", uid);
+    } else {
+      await sb.from("post_likes").insert({
+        post_id: post.id,
+        user_id: uid,
+      });
+    }
+
+    await loadData(uid);
+  }
+
+  async function addComment(e: React.FormEvent, postId: string) {
+    e.preventDefault();
+    if (!sb || !uid || !commentText.trim()) return;
+
+    const { error } = await sb.from("post_comments").insert({
+      post_id: postId,
+      author_id: uid,
+      body: commentText.trim(),
+    });
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setCommentText("");
+    await loadData(uid);
+  }
+
+  async function sendRequest(targetId: string) {
+    if (!sb || !uid || targetId === uid) return;
+
+    const { error } = await sb.from("friend_requests").insert({
+      sender_id: uid,
+      receiver_id: targetId,
+      status: "pending",
+    });
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    await loadData(uid);
+  }
+
+  async function acceptRequest(request: any) {
+    if (!sb || !uid) return;
+
+    const { error } = await sb
+      .from("friend_requests")
+      .update({ status: "accepted" })
+      .eq("id", request.id)
+      .eq("receiver_id", uid);
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    await sb.from("friendships").upsert([
+      { user_id: uid, friend_id: request.sender_id },
+      { user_id: request.sender_id, friend_id: uid },
+    ]);
+
+    await loadData(uid);
+  }
+
+  async function sendMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!sb || !uid || !chatWith || !chatText.trim()) return;
+
+    const { error } = await sb.from("messages").insert({
+      sender_id: uid,
+      receiver_id: chatWith.id,
+      msg_type: "text",
+      content: chatText.trim(),
+    });
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setChatText("");
+    await loadData(uid);
+  }
+
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!sb || !uid) return;
+
+    const { error } = await sb
+      .from("profiles")
+      .update({
+        full_name: editName.trim() || "مستخدم",
+        bio: editBio.trim(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", uid);
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setEditProfile(false);
+    await loadData(uid);
+  }
+
+  async function logout() {
+    if (!sb) return;
+    await sb.auth.signOut();
+    window.location.assign("/login");
+  }
+
+  if (loading) {
+    return (
+      <main style={{
+        minHeight: "100vh",
+        background: "#0d0b14",
+        color: "#fff",
+        display: "grid",
+        placeItems: "center",
+      }}>
+        جاري تحميل نبرة...
+      </main>
+    );
+  }
+
+  if (!uid) {
+    return (
+      <main style={{
+        minHeight: "100vh",
+        background: "#0d0b14",
+        color: "#fff",
+        display: "grid",
+        placeItems: "center",
+        padding: 20,
+        direction: "rtl",
+      }}>
+        <div style={{ ...panel, width: "100%", maxWidth: 380, textAlign: "center", padding: 24 }}>
+          <h1 style={{ color: "#c084fc" }}>نبرة</h1>
+          <p style={{ color: "#aaa" }}>مرحباً بك في مجتمع نبرة</p>
+          {error && <p style={{ color: "#fda4af" }}>{error}</p>}
+          <Link href="/login" style={{ ...purple, display: "block", textDecoration: "none" }}>
+            تسجيل الدخول / إنشاء حساب
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  const acceptedIds = friends
+    .filter((f) => f.user_id === uid)
+    .map((f) => f.friend_id);
+
+  const friendUsers = users.filter((u) => acceptedIds.includes(u.id));
+
+  const incomingRequests = requests.filter(
+    (r) => r.receiver_id === uid && r.status === "pending"
   );
 
-  const acceptedIds = friends.filter((f) => f.status === "accepted").map((f) => (f.requester_id === uid ? f.addressee_id : f.requester_id));
-  const reqs = friends.filter((f) => f.status === "pending" && f.addressee_id === uid);
-  const allLinkedIds = friends.map((f) => (f.requester_id === uid ? f.addressee_id : f.requester_id));
-  const friendUsers = users.filter((u) => acceptedIds.includes(u.id));
-  const sugUsers = users.filter((u: any) => u.id !== uid && !allLinkedIds.includes(u.id) && (!friendSearch.trim() || String(u.full_name || u.username || "").toLowerCase().includes(friendSearch.trim().toLowerCase())));
-  const myPosts = posts.filter((p) => p.user_id === uid);
-  const myLikes = myPosts.reduce((a, p) => a + (p.likes || 0), 0);
+  const linkedIds = [
+    ...friends.map((f) => f.user_id === uid ? f.friend_id : f.user_id),
+    ...requests.map((r) => r.sender_id === uid ? r.receiver_id : r.sender_id),
+  ];
+
+  const suggestions = users.filter(
+    (u) =>
+      u.id !== uid &&
+      !linkedIds.includes(u.id) &&
+      String(u.full_name || "")
+        .toLowerCase()
+        .includes(friendSearch.toLowerCase())
+  );
+
+  const myPosts = posts.filter((p) => p.author_id === uid);
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0b14", color: "#fff", direction: "rtl", paddingBottom: 80 }}>
-      <div style={{ maxWidth: 440, margin: "0 auto", padding: 14 }}>
-        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-          <strong style={{ fontSize: 22, color: "#c084fc" }}>نبرة</strong>
-          <button type="button" onClick={() => setShowPostBox(!showPostBox)} style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 10, padding: "6px 12px", fontWeight: 700 }}>+ منشور</button>
+    <main style={{
+      minHeight: "100vh",
+      background: "#0d0b14",
+      color: "#fff",
+      direction: "rtl",
+      paddingBottom: 75,
+    }}>
+      <div style={{ maxWidth: 440, margin: "auto", padding: 14 }}>
+
+        <header style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 16,
+        }}>
+          <strong style={{ fontSize: 23, color: "#c084fc" }}>نبرة</strong>
+          <button style={purple} onClick={() => setShowPostBox(!showPostBox)}>
+            + منشور
+          </button>
         </header>
 
+        {error && (
+          <div style={{ ...panel, color: "#fda4af" }}>{error}</div>
+        )}
+
         {showPostBox && (
-          <form onSubmit={addPost} style={{ background: "#171422", border: "1px solid #2e2547", borderRadius: 16, padding: 12, marginBottom: 14, display: "grid", gap: 8 }}>
-            <textarea rows={3} required placeholder="اكتب منشورك هنا..." value={postText} onChange={(e) => setPostText(e.target.value)} style={{ background: "#0f0d17", color: "#fff", border: "1px solid #2e2547", borderRadius: 10, padding: 8 }} />
-            <input type="url" placeholder="رابط صورة (اختياري)" value={postImg} onChange={(e) => setPostImg(e.target.value)} style={{ background: "#0f0d17", color: "#fff", border: "1px solid #2e2547", borderRadius: 10, padding: 8 }} />
-            <button type="submit" style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 10, padding: 10, fontWeight: 700 }}>نشر</button>
+          <form onSubmit={addPost} style={{ ...panel, display: "grid", gap: 8 }}>
+            <textarea
+              required
+              rows={3}
+              placeholder="اكتب منشورك هنا..."
+              value={postText}
+              onChange={(e) => setPostText(e.target.value)}
+              style={field}
+            />
+            <input
+              type="url"
+              placeholder="رابط صورة اختياري"
+              value={postImg}
+              onChange={(e) => setPostImg(e.target.value)}
+              style={field}
+            />
+            <button style={purple}>نشر</button>
           </form>
         )}
+
         {tab === "home" && (
-          <div>
-            <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 10, marginBottom: 12 }}>
-              <button type="button" onClick={() => setShowStoryBox(!showStoryBox)} style={{ minWidth: 72, height: 86, background: "#171422", border: "1px solid #2e2547", borderRadius: 16, color: "#c084fc", fontSize: 12 }}>+ إضافة قصة</button>
-              {stories.map((s) => (
-                <button key={s.id} type="button" onClick={() => setActiveStory(s)} style={{ minWidth: 72, background: "none", border: "none", color: "#fff" }}>
-                  <div style={{ width: 58, height: 58, borderRadius: "50%", border: "2px solid #a855f7", background: "#241c38", display: "grid", placeItems: "center", margin: "0 auto 4px", fontWeight: 700 }}>{(s.profiles?.full_name || "ن").slice(0, 1)}</div>
-                  <span style={{ fontSize: 11 }}>{s.profiles?.full_name || "مستخدم"}</span>
+          <>
+            <section style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 12 }}>
+              <button
+                onClick={() => setShowStoryBox(!showStoryBox)}
+                style={{ ...panel, minWidth: 85, color: "#c084fc" }}
+              >
+                + إضافة قصة
+              </button>
+
+              {stories.map((story) => (
+                <button
+                  key={story.id}
+                  onClick={() => setActiveStory(story)}
+                  style={{
+                    background: "transparent",
+                    color: "#fff",
+                    border: "none",
+                    minWidth: 70,
+                  }}
+                >
+                  <div style={{
+                    width: 58,
+                    height: 58,
+                    borderRadius: "50%",
+                    border: "2px solid #a855f7",
+                    display: "grid",
+                    placeItems: "center",
+                    margin: "auto",
+                  }}>
+                    {(story.profiles?.full_name || "ن").slice(0, 1)}
+                  </div>
+                  <small>{story.profiles?.full_name || "مستخدم"}</small>
                 </button>
               ))}
-            </div>
+            </section>
+
             {showStoryBox && (
-              <form onSubmit={addStory} style={{ background: "#171422", border: "1px solid #2e2547", borderRadius: 16, padding: 12, marginBottom: 12, display: "flex", gap: 8 }}>
-                <input type="text" required placeholder="نص القصة..." value={storyText} onChange={(e) => setStoryText(e.target.value)} style={{ flex: 1, background: "#0f0d17", color: "#fff", border: "1px solid #2e2547", borderRadius: 10, padding: 8 }} />
-                <button type="submit" style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 10, padding: "0 12px" }}>نشر</button>
+              <form onSubmit={addStory} style={{ ...panel, display: "flex", gap: 8 }}>
+                <input
+                  required
+                  value={storyText}
+                  onChange={(e) => setStoryText(e.target.value)}
+                  placeholder="اكتب قصتك..."
+                  style={field}
+                />
+                <button style={purple}>نشر</button>
               </form>
             )}
+
             {activeStory && (
-              <div style={{ background: "#1f1933", border: "1px solid #7e22ce", borderRadius: 16, padding: 12, marginBottom: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}><strong>قصة {activeStory.profiles?.full_name}</strong><button type="button" onClick={() => setActiveStory(null)} style={{ background: "none", border: "none", color: "#fff" }}>✕</button></div>
-                <p style={{ margin: 0 }}>{activeStory.caption}</p>
+              <div style={panel}>
+                <button onClick={() => setActiveStory(null)} style={purple}>إغلاق</button>
+                <h3>{activeStory.profiles?.full_name}</h3>
+                <p>{activeStory.caption}</p>
+                {activeStory.media_url && (
+                  <img src={activeStory.media_url} alt="" style={{ width: "100%", borderRadius: 12 }} />
+                )}
               </div>
             )}
-            {posts.length === 0 ? <p style={{ color: "#9c94b3", textAlign: "center" }}>لا توجد منشورات بعد. أضف أول منشور من الأعلى.</p> : posts.map((p) => (
-              <article key={p.id} style={{ background: "#171422", border: "1px solid #2a233d", borderRadius: 18, padding: 14, marginBottom: 12 }}>
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>{p.profiles?.full_name || "مستخدم"}</div>
-                <p style={{ margin: "0 0 10px" }}>{p.content}</p>
-                {p.image_url && <img src={p.image_url} alt="" style={{ width: "100%", borderRadius: 12, marginBottom: 10 }} />}
-                <div style={{ display: "flex", gap: 16 }}>
-                  <button type="button" onClick={() => toggleLike(p)} style={{ background: "none", border: "none", color: p.liked ? "#ec4899" : "#ccc" }}>♥ {p.likes}</button>
-                  <button type="button" onClick={() => setOpenComments(openComments === p.id ? null : p.id)} style={{ background: "none", border: "none", color: "#ccc" }}>💬 {p.comments.length}</button>
+
+            {posts.length === 0 && (
+              <p style={{ textAlign: "center", color: "#aaa" }}>لا توجد منشورات بعد.</p>
+            )}
+
+            {posts.map((post) => (
+              <article key={post.id} style={panel}>
+                <strong>{post.profiles?.full_name || "مستخدم"}</strong>
+                <p>{post.content}</p>
+
+                {post.media_url && post.media_type === "image" && (
+                  <img
+                    src={post.media_url}
+                    alt=""
+                    style={{ width: "100%", borderRadius: 12 }}
+                  />
+                )}
+
+                {post.media_url && post.media_type === "video" && (
+                  <video src={post.media_url} controls style={{ width: "100%" }} />
+                )}
+
+                <div style={{ display: "flex", gap: 18, marginTop: 10 }}>
+                  <button
+                    onClick={() => toggleLike(post)}
+                    style={{ background: "none", border: 0, color: post.liked ? "#ec4899" : "#ccc" }}
+                  >
+                    ♥ {post.likes}
+                  </button>
+                  <button
+                    onClick={() => setOpenComments(openComments === post.id ? null : post.id)}
+                    style={{ background: "none", border: 0, color: "#ccc" }}
+                  >
+                    💬 {post.comments.length}
+                  </button>
                 </div>
-                {openComments === p.id && (
+
+                {openComments === post.id && (
                   <div style={{ marginTop: 10 }}>
-                    {p.comments.map((c: any) => <div key={c.id} style={{ fontSize: 13, background: "#0f0d17", padding: 6, borderRadius: 8, marginBottom: 4 }}><strong>{c.profiles?.full_name}: </strong>{c.content}</div>)}
-                    <form onSubmit={(e) => addComment(e, p.id)} style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                      <input type="text" placeholder="تعليق..." value={commentText} onChange={(e) => setCommentText(e.target.value)} style={{ flex: 1, background: "#0f0d17", color: "#fff", border: "1px solid #2e2547", borderRadius: 8, padding: 6 }} />
-                      <button type="submit" style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 8, padding: "0 10px" }}>إرسال</button>
+                    {post.comments.map((comment: any) => (
+                      <p key={comment.id} style={{ background: "#0f0d17", padding: 8, borderRadius: 8 }}>
+                        <strong>{comment.profiles?.full_name}: </strong>
+                        {comment.body}
+                      </p>
+                    ))}
+
+                    <form onSubmit={(e) => addComment(e, post.id)} style={{ display: "flex", gap: 6 }}>
+                      <input
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                        placeholder="اكتب تعليقاً..."
+                        style={field}
+                      />
+                      <button style={purple}>إرسال</button>
                     </form>
                   </div>
                 )}
               </article>
             ))}
-          </div>
+          </>
         )}
 
         {tab === "chats" && (
-          <div>
+          <section>
             <h3>المحادثات</h3>
+
             {chatWith ? (
-              <div style={{ background: "#171422", borderRadius: 16, padding: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}><strong>{chatWith.full_name}</strong><button type="button" onClick={() => setChatWith(null)} style={{ background: "#262038", color: "#fff", border: "none", borderRadius: 8, padding: "2px 8px" }}>رجوع</button></div>
-                <div style={{ minHeight: 180, display: "grid", gap: 6, marginBottom: 10 }}>
-                  {msgs.filter((m) => (m.sender_id === uid && m.receiver_id === chatWith.id) || (m.sender_id === chatWith.id && m.receiver_id === uid)).map((m) => (
-                    <div key={m.id} style={{ justifySelf: m.sender_id === uid ? "start" : "end", background: m.sender_id === uid ? "#6d28d9" : "#252036", padding: "6px 10px", borderRadius: 10 }}>{m.content}</div>
-                  ))}
+              <div style={panel}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <strong>{chatWith.full_name}</strong>
+                  <button style={purple} onClick={() => setChatWith(null)}>رجوع</button>
                 </div>
-                <form onSubmit={sendMsg} style={{ display: "flex", gap: 6 }}>
-                  <input type="text" placeholder="رسالتك..." value={chatText} onChange={(e) => setChatText(e.target.value)} style={{ flex: 1, background: "#0f0d17", color: "#fff", border: "1px solid #2e2547", borderRadius: 10, padding: 8 }} />
-                  <button type="submit" style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 10, padding: "0 12px" }}>إرسال</button>
+
+                <div style={{ minHeight: 200, marginTop: 12 }}>
+                  {messages
+                    .filter((m) =>
+                      (m.sender_id === uid && m.receiver_id === chatWith.id) ||
+                      (m.sender_id === chatWith.id && m.receiver_id === uid)
+                    )
+                    .map((message) => (
+                      <div
+                        key={message.id}
+                        style={{
+                          background: message.sender_id === uid ? "#6d28d9" : "#252036",
+                          padding: 10,
+                          borderRadius: 10,
+                          marginBottom: 7,
+                          maxWidth: "85%",
+                          marginRight: message.sender_id === uid ? "auto" : 0,
+                        }}
+                      >
+                        {message.content}
+                      </div>
+                    ))}
+                </div>
+
+                <form onSubmit={sendMessage} style={{ display: "flex", gap: 6 }}>
+                  <input
+                    value={chatText}
+                    onChange={(e) => setChatText(e.target.value)}
+                    placeholder="اكتب رسالتك..."
+                    style={field}
+                  />
+                  <button style={purple}>إرسال</button>
                 </form>
               </div>
-            ) : users.filter((u) => u.id !== uid).length === 0 ? <p style={{ color: "#9c94b3" }}>لا يوجد مستخدمون آخرون بعد.</p> : users.filter((u) => u.id !== uid).map((u) => (
-              <button key={u.id} type="button" onClick={() => setChatWith(u)} style={{ width: "100%", display: "flex", justifyContent: "space-between", background: "#171422", border: "1px solid #2a233d", borderRadius: 14, padding: 12, color: "#fff", marginBottom: 8 }}>
-                <span>{u.full_name}</span><span style={{ color: "#a855f7" }}>مراسلة</span>
-              </button>
-            ))}
-          </div>
+            ) : (
+              users.filter((u) => u.id !== uid).map((user) => (
+                <button
+                  key={user.id}
+                  onClick={() => setChatWith(user)}
+                  style={{ ...panel, width: "100%", color: "#fff", textAlign: "right" }}
+                >
+                  {user.full_name}
+                  <span style={{ float: "left", color: "#c084fc" }}>مراسلة</span>
+                </button>
+              ))
+            )}
+          </section>
         )}
 
         {tab === "friends" && (
-          <div>
+          <section>
             <h3>الأصدقاء</h3>
-            <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-              <button type="button" onClick={() => setFTab("all")} style={{ flex: 1, padding: 8, borderRadius: 10, border: "none", background: fTab === "all" ? "#8b3dff" : "#171422", color: "#fff" }}>الأصدقاء ({friendUsers.length})</button>
-              <button type="button" onClick={() => setFTab("req")} style={{ flex: 1, padding: 8, borderRadius: 10, border: "none", background: fTab === "req" ? "#8b3dff" : "#171422", color: "#fff" }}>طلبات ({reqs.length})</button>
-              <button type="button" onClick={() => setFTab("sug")} style={{ flex: 1, padding: 8, borderRadius: 10, border: "none", background: fTab === "sug" ? "#8b3dff" : "#171422", color: "#fff" }}>مقترحين ({sugUsers.length})</button>
+
+            <div style={{ display: "flex", gap: 5, marginBottom: 12 }}>
+              <button style={purple} onClick={() => setFriendTab("all")}>الأصدقاء</button>
+              <button style={purple} onClick={() => setFriendTab("requests")}>الطلبات</button>
+              <button style={purple} onClick={() => setFriendTab("suggestions")}>مقترحون</button>
             </div>
-            {fTab === "all" && (friendUsers.length === 0 ? <p style={{ color: "#9c94b3" }}>لا يوجد أصدقاء بعد.</p> : friendUsers.map((f) => <div key={f.id} style={{ background: "#171422", padding: 12, borderRadius: 12, marginBottom: 8 }}>{f.full_name}</div>))}
-            {fTab === "req" && (reqs.length === 0 ? <p style={{ color: "#9c94b3" }}>لا توجد طلبات.</p> : reqs.map((r) => <div key={r.id} style={{ display: "flex", justifyContent: "space-between", background: "#171422", padding: 12, borderRadius: 12, marginBottom: 8 }}><span>{users.find((u) => u.id === r.requester_id)?.full_name}</span><button type="button" onClick={() => acceptReq(r.id)} style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 8, padding: "4px 10px" }}>قبول</button></div>))}
-            {fTab === "sug" && (sugUsers.length === 0 ? <p style={{ color: "#9c94b3" }}>لا يوجد مستخدمون جدد.</p> : sugUsers.map((u) => <div key={u.id} style={{ display: "flex", justifyContent: "space-between", background: "#171422", padding: 12, borderRadius: 12, marginBottom: 8 }}><span>{u.full_name}</span><button type="button" onClick={() => sendReq(u.id)} style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 8, padding: "4px 10px" }}>إضافة</button></div>))}
-          </div>
+
+            {friendTab === "all" && friendUsers.map((user) => (
+              <div key={user.id} style={panel}>{user.full_name}</div>
+            ))}
+
+            {friendTab === "requests" && incomingRequests.map((request) => (
+              <div key={request.id} style={{ ...panel, display: "flex", justifyContent: "space-between" }}>
+                <span>{users.find((u) => u.id === request.sender_id)?.full_name || "مستخدم"}</span>
+                <button style={purple} onClick={() => acceptRequest(request)}>قبول</button>
+              </div>
+            ))}
+
+            {friendTab === "suggestions" && (
+              <>
+                <input
+                  value={friendSearch}
+                  onChange={(e) => setFriendSearch(e.target.value)}
+                  placeholder="ابحث عن مستخدم..."
+                  style={{ ...field, marginBottom: 10 }}
+                />
+                {suggestions.map((user) => (
+                  <div key={user.id} style={{ ...panel, display: "flex", justifyContent: "space-between" }}>
+                    <span>{user.full_name}</span>
+                    <button style={purple} onClick={() => sendRequest(user.id)}>إضافة</button>
+                  </div>
+                ))}
+              </>
+            )}
+          </section>
         )}
 
         {tab === "profile" && me && (
-          <div style={{ textAlign: "center" }}>
-            <div style={{ background: "#171422", borderRadius: 20, padding: 18, marginBottom: 12 }}>
-              <h2 style={{ margin: "0 0 4px" }}>{me.full_name}</h2>
-              <p style={{ color: "#a7a0bd", margin: "0 0 12px" }}>{me.bio}</p>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", marginBottom: 14 }}>
-                <div><strong>{myPosts.length}</strong><div style={{ fontSize: 12 }}>منشور</div></div>
-                <div><strong>{friendUsers.length}</strong><div style={{ fontSize: 12 }}>الأصدقاء</div></div>
-                <div><strong>{myLikes}</strong><div style={{ fontSize: 12 }}>إعجاب</div></div>
+          <section style={{ textAlign: "center" }}>
+            <div style={panel}>
+              <h2>{me.full_name}</h2>
+              <p style={{ color: "#aaa" }}>{me.bio}</p>
+
+              <div style={{ display: "flex", justifyContent: "space-around", margin: "18px 0" }}>
+                <div>{myPosts.length}<small style={{ display: "block" }}>منشورات</small></div>
+                <div>{friendUsers.length}<small style={{ display: "block" }}>أصدقاء</small></div>
               </div>
-              <button type="button" onClick={() => setEditProfile(!editProfile)} style={{ width: "100%", background: "#262038", color: "#fff", border: "none", borderRadius: 10, padding: 10, marginBottom: 8 }}>تعديل الملف الشخصي</button>
-              <button type="button" onClick={() => { void sb?.auth.signOut(); }} style={{ width: "100%", background: "#3b1722", color: "#fda4af", border: "none", borderRadius: 10, padding: 8 }}>تسجيل الخروج</button>
+
+              <button style={{ ...purple, width: "100%", marginBottom: 8 }} onClick={() => setEditProfile(!editProfile)}>
+                تعديل الملف الشخصي
+              </button>
+              <button
+                style={{ ...purple, width: "100%", background: "#3b1722", color: "#fda4af" }}
+                onClick={logout}
+              >
+                تسجيل الخروج
+              </button>
             </div>
+
             {editProfile && (
-              <form onSubmit={saveProfile} style={{ display: "grid", gap: 8, marginBottom: 12 }}>
-                <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} style={{ background: "#171422", color: "#fff", border: "1px solid #2e2547", borderRadius: 10, padding: 8 }} />
-                <input type="text" value={editBio} onChange={(e) => setEditBio(e.target.value)} style={{ background: "#171422", color: "#fff", border: "1px solid #2e2547", borderRadius: 10, padding: 8 }} />
-                <button type="submit" style={{ background: "#8b3dff", color: "#fff", border: "none", borderRadius: 10, padding: 10 }}>حفظ</button>
+              <form onSubmit={saveProfile} style={{ ...panel, display: "grid", gap: 8 }}>
+                <input value={editName} onChange={(e) => setEditName(e.target.value)} style={field} placeholder="الاسم" />
+                <input value={editBio} onChange={(e) => setEditBio(e.target.value)} style={field} placeholder="نبذة عنك" />
+                <button style={purple}>حفظ التعديلات</button>
               </form>
             )}
+
             <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-              <button type="button" onClick={() => setPTab("posts")} style={{ flex: 1, padding: 8, borderRadius: 8, border: "none", background: pTab === "posts" ? "#2d2147" : "#171422", color: "#fff" }}>المنشورات</button>
-              <button type="button" onClick={() => setPTab("photos")} style={{ flex: 1, padding: 8, borderRadius: 8, border: "none", background: pTab === "photos" ? "#2d2147" : "#171422", color: "#fff" }}>الصور</button>
-              <button type="button" onClick={() => setPTab("videos")} style={{ flex: 1, padding: 8, borderRadius: 8, border: "none", background: pTab === "videos" ? "#2d2147" : "#171422", color: "#fff" }}>مقاطع الفيديو</button>
+              <button style={purple} onClick={() => setProfileTab("posts")}>المنشورات</button>
+              <button style={purple} onClick={() => setProfileTab("photos")}>الصور</button>
             </div>
-            {pTab === "posts" && myPosts.map((p) => <div key={p.id} style={{ background: "#171422", padding: 10, borderRadius: 12, marginBottom: 6, textAlign: "right" }}>{p.content}</div>)}
-            {pTab === "photos" && myPosts.filter((p) => p.image_url).map((p) => <img key={p.id} src={p.image_url} alt="" style={{ width: "100%", borderRadius: 12, marginBottom: 6 }} />)}
-            {pTab === "videos" && <p style={{ color: "#9c94b3" }}>لا توجد مقاطع فيديو بعد.</p>}
-          </div>
+
+            {profileTab === "posts" && myPosts.map((post) => (
+              <div key={post.id} style={{ ...panel, textAlign: "right" }}>{post.content}</div>
+            ))}
+
+            {profileTab === "photos" && myPosts.filter((post) => post.media_url && post.media_type === "image").map((post) => (
+              <img key={post.id} src={post.media_url} alt="" style={{ width: "100%", borderRadius: 12, marginBottom: 8 }} />
+            ))}
+          </section>
         )}
       </div>
 
-      <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, background: "#14111f", borderTop: "1px solid #28213b", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", padding: 10 }}>
-        <button type="button" onClick={() => setTab("home")} style={{ background: "none", border: "none", color: tab === "home" ? "#a855f7" : "#9c94b3", fontWeight: 700 }}>الرئيسية</button>
-        <button type="button" onClick={() => setTab("chats")} style={{ background: "none", border: "none", color: tab === "chats" ? "#a855f7" : "#9c94b3", fontWeight: 700 }}>المحادثات</button>
-        <button type="button" onClick={() => setTab("friends")} style={{ background: "none", border: "none", color: tab === "friends" ? "#a855f7" : "#9c94b3", fontWeight: 700 }}>الأصدقاء</button>
-        <button type="button" onClick={() => setTab("profile")} style={{ background: "none", border: "none", color: tab === "profile" ? "#a855f7" : "#9c94b3", fontWeight: 700 }}>ملفي</button>
+      <nav style={{
+        position: "fixed",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        background: "#14111f",
+        borderTop: "1px solid #28213b",
+        display: "grid",
+        gridTemplateColumns: "repeat(4, 1fr)",
+        padding: 10,
+      }}>
+        {([
+          ["home", "الرئيسية"],
+          ["chats", "المحادثات"],
+          ["friends", "الأصدقاء"],
+          ["profile", "ملفي"],
+        ] as const).map(([value, label]) => (
+          <button
+            key={value}
+            onClick={() => setTab(value)}
+            style={{
+              background: "none",
+              border: "none",
+              color: tab === value ? "#a855f7" : "#9c94b3",
+              fontWeight: 700,
+              padding: 8,
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </nav>
-    </div>
+    </main>
   );
 }
