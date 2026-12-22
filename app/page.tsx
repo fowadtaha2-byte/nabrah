@@ -119,7 +119,7 @@ export default function HomePage() {
     try {
       const saved = localStorage.getItem("nabrah-theme");
       if (saved === "light" || saved === "dark") {
-        setTheme(saved);
+          queueMicrotask(() => setTheme(saved));
         document.documentElement.setAttribute("data-theme", saved);
       }
     } catch {}
@@ -213,7 +213,10 @@ export default function HomePage() {
   }, [supabase]);
 
   useEffect(() => {
-    loadData();
+    const id = queueMicrotask(() => {
+      void loadData();
+    });
+    return () => void id;
   }, [loadData]);
 
   useEffect(() => {
