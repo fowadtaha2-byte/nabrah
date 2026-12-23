@@ -753,120 +753,13 @@ export default function HomePage() {
         )}
 
         {tab === "chats" && (
-          <section className="space-y-3">
-            <h2 className="text-base font-bold">المحادثات</h2>
-            <input
-              type="text"
-              value={chatSearch}
-              onChange={(e) => setChatSearch(e.target.value)}
-              placeholder="بحث في المحادثات..."
-              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-violet-500"
-            />
-            <div className="space-y-2">
-              {allProfiles
-                .filter((p) => p.id !== userId)
-                .filter((p) =>
-                  (p.full_name || "").toLowerCase().includes(chatSearch.trim().toLowerCase())
-                )
-                .map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => router.push(`/chat/${p.id}`)}
-                    className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-right hover:border-violet-500/50 transition"
-                  >
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-purple-600 to-violet-800 text-sm font-bold text-white overflow-hidden">
-                      {p.avatar_url ? (
-                        <img src={p.avatar_url} alt={p.full_name} className="h-full w-full object-cover" />
-                      ) : (
-                        (p.full_name || "م").slice(0, 1)
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate">{p.full_name}</p>
-                      <p className="text-xs text-[var(--text-muted)] truncate">
-                        {p.username ? `@${p.username}` : "اضغط لفتح المحادثة"}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-            </div>
-          </section>
-        )}
-
-        {tab === "friends" && userId && (<FriendsHub currentUserId={userId} />)
-                </h3>
-                {incomingRequests.map((req) => {
-                  const sender = profiles[req.requester_id];
-                  return (
-                    <div
-                      key={req.id}
-                      className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
-                    >
-                      <span className="text-sm font-medium">{sender?.full_name || "مستخدم"}</span>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleFriendAction(req.requester_id, "accept")}
-                          className="rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white inline-flex items-center gap-1"
-                        >
-                          <Check className="h-3.5 w-3.5" /> قبول
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleFriendAction(req.requester_id, "remove")}
-                          className="rounded-xl bg-[var(--bg-elevated)] px-3 py-1.5 text-xs inline-flex items-center gap-1"
-                        >
-                          <X className="h-3.5 w-3.5" /> رفض
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <h3 className="text-xs font-semibold text-[var(--text-muted)]">
-                أصدقائي ({acceptedFriendIds.size})
-              </h3>
-              {allProfiles
-                .filter((p) => p.id !== userId)
-                .map((p) => {
-                  const isFriend = acceptedFriendIds.has(p.id);
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
-                    >
-                      <div>
-                        <p className="text-sm font-semibold">{p.full_name}</p>
-                        <p className="text-xs text-[var(--text-muted)]">
-                          {p.username ? `@${p.username}` : "عضو نبرة"}
-                        </p>
-                      </div>
-                      {isFriend ? (
-                        <button
-                          type="button"
-                          onClick={() => router.push(`/chat/${p.id}`)}
-                          className="rounded-xl bg-violet-600/20 border border-violet-500/40 px-3 py-1.5 text-xs text-violet-300"
-                        >
-                          محادثة
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleFriendAction(p.id, "request")}
-                          className="rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white inline-flex items-center gap-1"
-                        >
-                          <UserPlus className="h-3.5 w-3.5" /> إضافة
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-          </section>
+          <section className="space-y-4">
+  {userId ? (
+    <FriendsHub currentUserId={userId} />
+  ) : (
+    <p className="text-sm text-zinc-400">سجّل الدخول لعرض الأصدقاء وطلبات الصداقة.</p>
+  )}
+</section>
         )}
 
         {tab === "search" && (
