@@ -18,7 +18,7 @@ interface FriendRequestRow {
   created_at?: string;
 }
 
-export default function FriendsHub({ currentUserId }: { currentUserId: string }) {
+export default function FriendsHub({ currentUserId, onOpenChat }: { currentUserId: string; onOpenChat?: (friendId: string) => void }) {
   const supabase = createClient();
   const [query, setQuery] = useState('');
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
@@ -184,7 +184,13 @@ export default function FriendsHub({ currentUserId }: { currentUserId: string })
                 </div>
 
                 {rel?.status === 'accepted' ? (
-                  <span className="text-xs text-emerald-400">صديق</span>
+                  <button
+          type="button"
+          onClick={() => onOpenChat?.(user.id)}
+          className="rounded bg-purple-600 px-3 py-1 text-xs font-medium text-white hover:bg-purple-500"
+        >
+          مراسلة
+        </button>
                 ) : rel?.status === 'pending' ? (
                   <span className="text-xs text-amber-300">قيد الانتظار</span>
                 ) : (

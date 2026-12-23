@@ -762,7 +762,7 @@ export default function HomePage() {
         {tab === "chats" && (
           <section className="space-y-4">
   {userId ? (
-    <FriendsHub currentUserId={userId} />
+    <FriendsHub currentUserId={userId} onOpenChat={(friendId: string) => router.push(`/chat/${friendId}`)} />
   ) : (
     <p className="text-sm text-zinc-400">سجّل الدخول لعرض الأصدقاء وطلبات الصداقة.</p>
   )}
