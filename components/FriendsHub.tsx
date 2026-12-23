@@ -37,10 +37,7 @@ export default function FriendsHub({ currentUserId }: { currentUserId: string })
         .select('id, username, full_name, avatar_url')
         .neq('id', currentUserId)
         .limit(50),
-      supabase
-        .from('friend_requests')
-        .select('id, sender_id, receiver_id, status, created_at')
-        .or(`sender_id.eq.${currentUserId},receiver_id.eq.${currentUserId}`),
+      supabase.rpc('get_my_friend_requests'),
     ]);
 
     if (profilesRes.error) {
