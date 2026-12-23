@@ -1,60 +1,57 @@
 "use client";
 
-import { Home, MessageCircle, Users, Search, User } from "lucide-react";
+import React from "react";
+import { Home, MessageCircle, Users, User } from "lucide-react";
 
-export type NavTab = "feed" | "chats" | "friends" | "search" | "profile";
+export type NavTab = "feed" | "friends" | "chats" | "profile";
 
-interface BottomNavProps {
-  active: NavTab;
-  onChange: (tab: NavTab) => void;
-  unreadChats?: number;
-}
-
-const ITEMS: { id: NavTab; label: string; icon: typeof Home }[] = [
+const ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "feed", label: "الصفحة", icon: Home },
-  { id: "chats", label: "محادثات", icon: MessageCircle },
   { id: "friends", label: "أصدقاء", icon: Users },
-  { id: "search", label: "بحث", icon: Search },
+  { id: "chats", label: "محادثات", icon: MessageCircle },
   { id: "profile", label: "ملفي", icon: User },
 ];
+
+export interface BottomNavProps {
+  active: NavTab | "search";
+  onChange: React.Dispatch<React.SetStateAction<NavTab | "search">> | ((tab: NavTab) => void);
+  unreadChats?: number;
+  pendingRequests?: number;
+}
 
 export default function BottomNav({
   active,
   onChange,
   unreadChats = 0,
+  pendingRequests = 0,
 }: BottomNavProps) {
   return (
     <nav
-      aria-label="التنقل السفلي"
-      className="fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      dir="rtl"
+      className="fixed bottom-0 inset-x-0 z-40 border-t border-white/10 bg-[#120b1f]/95 backdrop-blur-md"
     >
-      <div className="mx-auto flex max-w-md items-center justify-around px-2 py-2">
+      <div className="mx-auto flex max-w-xl items-center justify-around px-2 py-2">
         {ITEMS.map(({ id, label, icon: Icon }) => {
           const isActive = active === id;
+          const badge =
+            id === "chats" ? unreadChats : id === "friends" ? pendingRequests : 0;
+
           return (
             <button
               key={id}
               type="button"
               onClick={() => onChange(id)}
-              className={`relative flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
+              className={`relative flex flex-col items-center gap-1 rounded-2xl px-4 py-1.5 text-xs transition ${
                 isActive
-                  ? "text-violet-400"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                  ? "bg-purple-600/25 text-purple-200 font-semibold"
+                  : "text-white/65 hover:text-white"
               }`}
             >
-              <span
-                className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
-                  isActive
-                    ? "bg-gradient-to-r from-purple-600 to-violet-700 text-white shadow-md shadow-violet-900/40"
-                    : ""
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-              </span>
+              <Icon className="h-5 w-5" />
               <span>{label}</span>
-              {id === "chats" && unreadChats > 0 && (
-                <span className="absolute top-1 right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[10px] font-bold text-white">
-                  {unreadChats > 99 ? "99+" : unreadChats}
+              {badge > 0 && (
+                <span className="absolute -top-0.5 left-2 min-w-[18px] rounded-full bg-purple-500 px-1 text-[10px] font-bold text-white">
+                  {badge > 99 ? "99+" : badge}
                 </span>
               )}
             </button>

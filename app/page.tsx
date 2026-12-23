@@ -83,7 +83,7 @@ export default function HomePage() {
   const router = useRouter();
   const supabase = useMemo(() => getSupabase(), []);
 
-  const [tab, setTab] = useState<NavTab>("feed");
+  const [tab, setTab] = useState<NavTab | "search">("feed");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
