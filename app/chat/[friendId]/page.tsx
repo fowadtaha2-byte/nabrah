@@ -1,3 +1,10 @@
+function normalizeSupabaseUrl(rawUrl?: string): string {
+  const cleaned = (rawUrl ?? "").trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "");
+  if (!cleaned) return "";
+  const withProtocol = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned.replace(/^\.+/, "")}`;
+  return withProtocol.replace(/^(https?:\/\/)\.+/, "$1");
+}
+
 'use client';
 
 import { useCallback, useMemo, Suspense, useEffect, useRef, useState } from 'react';
@@ -330,7 +337,7 @@ function ChatContent() {
 }
 
 function getSupabaseClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
   return createClient(url, key);

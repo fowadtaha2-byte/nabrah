@@ -1,5 +1,14 @@
 "use client";
 
+
+
+function normalizeSupabaseUrl(rawUrl?: string): string {
+  const cleaned = (rawUrl ?? "").trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "");
+  if (!cleaned) return "";
+  const withProtocol = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned.replace(/^\.+/, "")}`;
+  return withProtocol.replace(/^(https?:\/\/)\.+/, "$1");
+}
+
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
