@@ -39,7 +39,7 @@ export default function ResetPasswordPage() {
         .setSession({ access_token: accessToken, refresh_token: refreshToken })
         .finally(() => setReady(true));
     } else {
-      setReady(true);
+      queueMicrotask(() => setReady(true));
     }
   }, []);
 

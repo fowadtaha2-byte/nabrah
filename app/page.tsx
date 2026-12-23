@@ -760,6 +760,27 @@ export default function HomePage() {
         )}
 
         {tab === "chats" && (
+            <section className="space-y-3">
+              <h2 className="text-base font-bold">المحادثات</h2>
+              <div className="space-y-2">
+                {allProfiles
+                  .filter((pr) => pr.id !== userId)
+                  .map((pr) => (
+                    <button
+                      key={pr.id}
+                      type="button"
+                      onClick={() => router.push(`/chat/${pr.id}`)}
+                      className="flex w-full items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-right"
+                    >
+                      <span className="text-sm font-semibold">{pr.full_name}</span>
+                      <span className="text-xs text-violet-400">فتح المحادثة</span>
+                    </button>
+                  ))}
+              </div>
+            </section>
+          )}
+
+          {tab === "friends" && (
           <section className="space-y-4">
   {userId ? (
     <FriendsHub currentUserId={userId} onOpenChat={(friendId: string) => router.push(`/chat/${friendId}`)} />
