@@ -70,7 +70,8 @@ export default function FriendsHub({ currentUserId, onOpenChat }: { currentUserI
     setMessage(null);
     const { error } = await supabase.rpc('send_friend_request', { target_user_id: receiverId });
     if (error) {
-      setMessage(`تعذر إرسال الطلب: ${error.message}`);
+      console.error("send_friend_request error:", error);
+        setMessage(`تعذر إرسال الطلب: ${error.message} (${error.code ?? "no-code"} | ${error.details ?? ""})`);
       return;
     }
     await loadData();
