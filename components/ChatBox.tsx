@@ -1,7 +1,5 @@
 "use client";
 
-
-
 function normalizeSupabaseUrl(rawUrl?: string): string {
   const cleaned = (rawUrl ?? "").trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "");
   if (!cleaned) return "";

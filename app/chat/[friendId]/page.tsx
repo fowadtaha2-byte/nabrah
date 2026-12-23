@@ -1,3 +1,5 @@
+'use client';
+
 function normalizeSupabaseUrl(rawUrl?: string): string {
   const cleaned = (rawUrl ?? "").trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "");
   if (!cleaned) return "";
@@ -5,7 +7,7 @@ function normalizeSupabaseUrl(rawUrl?: string): string {
   return withProtocol.replace(/^(https?:\/\/)\.+/, "$1");
 }
 
-'use client';
+
 
 import { useCallback, useMemo, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
