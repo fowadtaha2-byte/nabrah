@@ -71,11 +71,7 @@ export default function FriendsHub({ currentUserId }: { currentUserId: string })
 
   const sendRequest = async (receiverId: string) => {
     setMessage(null);
-    const { error } = await supabase.from('friend_requests').insert({
-      sender_id: currentUserId,
-      receiver_id: receiverId,
-      status: 'pending',
-    });
+    const { error } = await supabase.rpc('send_friend_request', { target_user_id: receiverId });
     if (error) {
       setMessage(`تعذر إرسال الطلب: ${error.message}`);
       return;
