@@ -1,336 +1,198 @@
 "use client";
 
-function normalizeSupabaseUrl(rawUrl?: string): string {
-  const cleaned = (rawUrl ?? "").trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "");
-  if (!cleaned) return "";
-  const withProtocol = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned.replace(/^\.+/, "")}`;
-  return withProtocol.replace(/^(https?:\/\/)\.+/, "$1");
-}
-
-import { useState } from "react";
+import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
-import { Lock, Mail, Eye, EyeOff, KeyRound, ArrowRight } from "lucide-react";
 
-function getSupabase() {
-  const url = normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return null;
-  return createClient(url, key);
+function normalizeSupabaseUrl(raw?: string | null): string {
+  const trimmed = (raw || "").trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
 }
+
+const supabaseUrl = normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
+const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
+const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "signup" | "otp">("login");
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
 
-  async function handlePasswordAuth(e: React.FormEvent) {
+  async function resolveLoginEmail(value: string): Promise<string> {
+    const clean = value.trim();
+    if (clean.includes("@")) return clean;
+
+    const normalizedPhone = clean.replace(/\s+/g, "");
+    const { data } = await supabase
+      .from("profiles")
+      .select("email, username, phone")
+      .or(`username.eq.${clean},phone.eq.${normalizedPhone}`)
+      .limit(1)
+      .maybeSingle();
+
+    if (data?.email) return data.email;
+    return clean;
+  }
+
+  async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    setMessage(null);
+    setError("");
+    setInfo("");
 
-    const supabase = getSupabase();
-    if (!supabase) {
-      setError("تعذر الاتصال بـ Supabase. تحقق من متغيرات البيئة.");
+    if (!identifier.trim() || !password) {
+      setError("يرجى إدخال اسم المستخدم أو البريد الإلكتروني أو رقم الجوال وكلمة المرور.");
       return;
     }
 
     setLoading(true);
     try {
-      if (mode === "login") {
-        const { error: signInErr } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInErr) throw signInErr;
-        router.push("/");
-        router.refresh();
-      } else {
-        const { error: signUpErr } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-        });
-        if (signUpErr) throw signUpErr;
-        setMessage("تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيد التفعيل.");
+      const targetEmail = await resolveLoginEmail(identifier);
+
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: targetEmail,
+        password,
+      });
+
+      if (signInError) {
+        setError(signInError.message || "تعذر تسجيل الدخول، تحقق من البيانات.");
+        return;
       }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "حدث خطأ أثناء المصادقة.");
-    } finally {
-      setLoading(false);
-    }
-  }
 
-  async function handleSendOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setMessage(null);
-
-    const supabase = getSupabase();
-    if (!supabase) {
-      setError("تعذر الاتصال بـ Supabase. تحقق من متغيرات البيئة.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { error: otpErr } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-      });
-      if (otpErr) throw otpErr;
-      setOtpSent(true);
-      setMessage("تم إرسال رمز التحقق إلى بريدك الإلكتروني.");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "تعذر إرسال الرمز.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setMessage(null);
-
-    const supabase = getSupabase();
-    if (!supabase) {
-      setError("تعذر الاتصال بـ Supabase. تحقق من متغيرات البيئة.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { error: verifyErr } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: otp.trim(),
-        type: "email",
-      });
-      if (verifyErr) throw verifyErr;
       router.push("/");
       router.refresh();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "رمز التحقق غير صحيح.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "حدث خطأ غير متوقع.");
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleOAuth(provider: "google" | "github" | "apple") {
-    setError(null);
-    const supabase = getSupabase();
-    if (!supabase) {
-      setError("تعذر الاتصال بـ Supabase. تحقق من متغيرات البيئة.");
+  async function handleResetPassword() {
+    setError("");
+    setInfo("");
+    const targetEmail = await resolveLoginEmail(identifier);
+    if (!targetEmail.includes("@")) {
+      setError("اكتب البريد الإلكتروني أولاً لإرسال رابط استعادة كلمة المرور.");
       return;
     }
-    const { error: oauthErr } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: {
-        redirectTo: `${window.location.origin}/`,
-      },
-    });
-    if (oauthErr) setError(oauthErr.message);
+
+    setLoading(true);
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+        redirectTo: `${window.location.origin}/login`,
+      });
+      if (resetError) {
+        setError(resetError.message);
+      } else {
+        setInfo("تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.");
+      }
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
-    <main className="min-h-dvh w-full overflow-y-auto bg-[radial-gradient(circle_at_top,#3b1675_0%,#09080f_58%)] px-4 py-8 flex items-center justify-center">
-      <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#14121d]/90 p-6 shadow-2xl shadow-purple-950/40 backdrop-blur-md space-y-6">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => router.push("/")}
-            className="inline-flex items-center gap-1.5 text-xs text-[#9c96b3] hover:text-white transition"
-          >
-            <ArrowRight className="h-4 w-4" />
-            <span>العودة</span>
-          </button>
-          <span className="text-xs text-violet-300 font-medium">NABRA</span>
+    <div
+      dir="rtl"
+      className="min-h-screen flex items-center justify-center px-4 py-8 bg-gradient-to-b from-[#2b1055] via-[#120b1f] to-[#09060f] text-white"
+    >
+      <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#140e1f]/95 p-6 sm:p-8 shadow-2xl">
+        <div className="flex items-center justify-between mb-6 text-sm text-white/70">
+          <span className="font-bold tracking-wider text-purple-300">NABRA</span>
+          <Link href="/" className="hover:text-white transition">
+            العودة ←
+          </Link>
         </div>
 
-        <div className="text-center space-y-2">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-700 text-3xl font-black text-white shadow-lg shadow-purple-700/40">
+        <div className="flex flex-col items-center text-center mb-7">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-500 to-fuchsia-600 flex items-center justify-center text-2xl font-extrabold shadow-lg mb-3">
             N
           </div>
-          <h1 className="text-2xl font-bold tracking-wide text-white">NABRA</h1>
-          <p className="text-sm text-[#9c96b3]">مرحباً بك في نبرة</p>
+          <h1 className="text-2xl font-bold tracking-wide">NABRA</h1>
+          <p className="text-sm text-white/65 mt-1">تسجيل الدخول</p>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#09080f] p-1 border border-white/10 text-xs">
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div>
+            <input
+              type="text"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="اسم المستخدم أو البريد الإلكتروني أو رقم الجوال"
+              autoComplete="username"
+              className="w-full rounded-2xl border border-white/15 bg-[#1d152d] px-4 py-3.5 text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-purple-400 transition"
+            />
+          </div>
+
+          <div className="relative">
+            <input
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="كلمة المرور"
+              autoComplete="current-password"
+              className="w-full rounded-2xl border border-white/15 bg-[#1d152d] px-4 py-3.5 pl-12 text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-purple-400 transition"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-white/60 hover:text-white"
+              aria-label="إظهار أو إخفاء كلمة المرور"
+            >
+              {showPassword ? "إخفاء" : "إظهار"}
+            </button>
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-red-500/40 bg-red-950/50 px-3.5 py-2.5 text-xs text-red-200">
+              {error}
+            </div>
+          )}
+
+          {info && (
+            <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3.5 py-2.5 text-xs text-emerald-200">
+              {info}
+            </div>
+          )}
+
           <button
-            type="button"
-            onClick={() => {
-              setMode("login");
-              setError(null);
-              setMessage(null);
-            }}
-            className={`rounded-xl py-2 font-medium transition ${
-              mode === "login"
-                ? "bg-violet-600 text-white"
-                : "text-[#9c96b3] hover:text-white"
-            }`}
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-2xl bg-gradient-to-r from-purple-600 to-violet-600 hover:from-purple-500 hover:to-violet-500 disabled:opacity-60 py-3.5 text-sm font-bold text-white shadow-lg shadow-purple-900/40 transition"
           >
-            تسجيل الدخول
+            {loading ? "جاري الدخول..." : "تسجيل الدخول"}
           </button>
+        </form>
+
+        <div className="mt-5 text-center">
           <button
             type="button"
-            onClick={() => {
-              setMode("signup");
-              setError(null);
-              setMessage(null);
-            }}
-            className={`rounded-xl py-2 font-medium transition ${
-              mode === "signup"
-                ? "bg-violet-600 text-white"
-                : "text-[#9c96b3] hover:text-white"
-            }`}
+            onClick={handleResetPassword}
+            disabled={loading}
+            className="text-xs text-white/70 hover:text-purple-300 transition"
           >
-            حساب جديد
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("otp");
-              setError(null);
-              setMessage(null);
-            }}
-            className={`rounded-xl py-2 font-medium transition ${
-              mode === "otp"
-                ? "bg-violet-600 text-white"
-                : "text-[#9c96b3] hover:text-white"
-            }`}
-          >
-            رمز OTP
+            هل نسيت كلمة المرور؟
           </button>
         </div>
 
-        {error && (
-          <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
-            {error}
-          </div>
-        )}
-        {message && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
-            {message}
-          </div>
-        )}
-
-        {mode !== "otp" ? (
-          <form onSubmit={handlePasswordAuth} className="space-y-3.5">
-            <label className="block relative">
-              <Mail className="h-4 w-4 text-[#9c96b3] absolute right-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="البريد الإلكتروني"
-                className="w-full rounded-2xl border border-white/10 bg-[#0d0b14] pr-10 pl-4 py-3 text-sm text-white placeholder:text-[#787290] focus:border-violet-500 focus:outline-none"
-              />
-            </label>
-
-            <label className="block relative">
-              <Lock className="h-4 w-4 text-[#9c96b3] absolute right-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type={showPassword ? "text" : "password"}
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="كلمة المرور"
-                className="w-full rounded-2xl border border-white/10 bg-[#0d0b14] pr-10 pl-11 py-3 text-sm text-white placeholder:text-[#787290] focus:border-violet-500 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label="إظهار كلمة المرور"
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9c96b3] hover:text-white"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </label>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-2xl bg-gradient-to-r from-purple-600 to-violet-700 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-900/40 hover:opacity-95 disabled:opacity-50 transition"
-            >
-              {loading
-                ? "جاري التنفيذ..."
-                : mode === "login"
-                ? "تسجيل الدخول"
-                : "إنشاء حساب جديد"}
-            </button>
-          </form>
-        ) : (
-          <form
-            onSubmit={otpSent ? handleVerifyOtp : handleSendOtp}
-            className="space-y-3.5"
+        <div className="mt-8 pt-5 border-t border-white/10 text-center">
+          <Link
+            href="/signup"
+            className="inline-block w-full rounded-2xl border border-purple-400/40 py-3 text-sm font-semibold text-purple-200 hover:bg-purple-500/10 transition"
           >
-            <label className="block relative">
-              <Mail className="h-4 w-4 text-[#9c96b3] absolute right-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="البريد الإلكتروني لاستلام الرمز"
-                className="w-full rounded-2xl border border-white/10 bg-[#0d0b14] pr-10 pl-4 py-3 text-sm text-white placeholder:text-[#787290] focus:border-violet-500 focus:outline-none"
-              />
-            </label>
-
-            {otpSent && (
-              <label className="block relative">
-                <KeyRound className="h-4 w-4 text-[#9c96b3] absolute right-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  placeholder="أدخل رمز التحقق (OTP)"
-                  className="w-full rounded-2xl border border-white/10 bg-[#0d0b14] pr-10 pl-4 py-3 text-sm text-white placeholder:text-[#787290] focus:border-violet-500 focus:outline-none"
-                />
-              </label>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-2xl bg-gradient-to-r from-purple-600 to-violet-700 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-900/40 hover:opacity-95 disabled:opacity-50 transition"
-            >
-              {loading
-                ? "جاري الإرسال..."
-                : otpSent
-                ? "تأكيد الرمز والدخول"
-                : "إرسال الرمز"}
-            </button>
-          </form>
-        )}
-
-        <div className="space-y-3 pt-1">
-          <div className="flex items-center gap-3 text-xs text-[#787290]">
-            <span className="h-px flex-1 bg-white/10" />
-            <span>أو المتابعة عبر</span>
-            <span className="h-px flex-1 bg-white/10" />
-          </div>
-          <div className="grid grid-cols-3 gap-2.5">
-            {(["google", "github", "apple"] as const).map((provider) => (
-              <button
-                key={provider}
-                type="button"
-                onClick={() => handleOAuth(provider)}
-                className="rounded-2xl border border-white/10 bg-[#0d0b14] py-2.5 text-xs font-medium text-white hover:border-violet-500/60 transition uppercase"
-              >
-                {provider}
-              </button>
-            ))}
-          </div>
+            إنشاء حساب جديد
+          </Link>
         </div>
       </div>
-    </main>
+    </div>
   );
 }
