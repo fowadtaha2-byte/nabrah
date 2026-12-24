@@ -1,8 +1,15 @@
 import { NextResponse } from 'next/server';
-import webpush from 'web-push';
+import { createRequire } from 'node:module';
 import { createClient } from '@supabase/supabase-js';
 
-export const runtime = 'nodejs';
+const require = createRequire(import.meta.url);
+const webpush = require('web-push') as {
+  setVapidDetails: (subject: string, publicKey: string, privateKey: string) => void;
+  sendNotification: (
+    subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+    payload: string
+  ) => Promise<unknown>;
+};
 
 export async function POST(req: Request) {
   try {

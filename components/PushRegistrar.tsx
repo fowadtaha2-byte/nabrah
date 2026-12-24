@@ -42,7 +42,7 @@ export default function PushRegistrar() {
         existing ??
         (await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
+          applicationServerKey: urlBase64ToUint8Array(vapidKey as string),
         }));
 
       const json = subscription.toJSON();
