@@ -233,6 +233,12 @@ export default function HomePage() {
   }, [loadData]);
 
   useEffect(() => {
+    if (tab === "profile" && userId) {
+      void loadData();
+    }
+  }, [tab, userId, loadData]);
+
+  useEffect(() => {
     if (!supabase || !userId) return;
     const channel = supabase
       .channel("nabrah-feed-realtime")
