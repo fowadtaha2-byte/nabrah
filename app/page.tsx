@@ -210,12 +210,17 @@ export default function HomePage() {
     }
 
     if (user) {
-      const { data: frRows } = await supabase
-        .from("friendships")
-        .select("*")
-        .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`);
-      if (frRows) setFriendships(frRows as FriendshipRow[]);
-    }
+          const { data: rpcRows, error: rpcErr } = await supabase.rpc("get_my_friend_requests");
+          if (!rpcErr && Array.isArray(rpcRows)) {
+            setFriendships(rpcRows as FriendshipRow[]);
+          } else {
+            const { data: frRows } = await supabase
+              .from("friendships")
+              .select("*")
+              .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`);
+            if (frRows) setFriendships(frRows as FriendshipRow[]);
+          }
+        }
 
     setLoading(false);
   }, [supabase]);
