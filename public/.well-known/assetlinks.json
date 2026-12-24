@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.nabrah_omega.twa",
+      "sha256_cert_fingerprints": ["85:00:40:80:06:31:FA:BC:0E:45:1E:A4:3D:04:6A:F6:36:7C:61:A2:30:32:01:81:42:B4:9E:F7:C2:79:E7:4A"]
+    }
+  }
+]
