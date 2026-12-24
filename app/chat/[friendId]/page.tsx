@@ -140,7 +140,8 @@ function ChatContent() {
       const room = [me, friendId].sort().join('-');
       callCh = supabase
         .channel(`call-${room}`)
-        .on('broadcast', { event: 'call-signal' }, ({ payload }) => {
+        .on("broadcast", { event: "call-signal" }, ({ payload }) => {
+    if (payload?.targetUserId && currentUserId && payload.targetUserId !== currentUserId) return;
           if (payload?.targetUserId !== me) return;
           if (payload.action === 'incoming') {
           setIncomingCall({ type: payload.callType === 'video' ? 'video' : 'audio', from: payload.senderName || 'صديق' });
@@ -236,7 +237,15 @@ function ChatContent() {
     await ch.subscribe(async (st: string) => {
       if (st === 'SUBSCRIBED') {
         await ch.send({ type: 'broadcast', event: 'call-signal', payload: { action, callType, targetUserId: friendId, senderName: 'مستخدم نبرة' } });
-        sb.removeChannel(ch);
+        
+      if (action === "incoming" && friendId) {
+        const roomKey = currentUserId && friendId ? [currentUserId, friendId].sort().join("_") : String(friendId);
+        const peerCh = sb.channel(`call-user-${friendId}`);
+        await peerCh.subscribe();
+        await peerCh.send({ type: "broadcast", event: "call-signal", payload: { action, callType, targetUserId: friendId, senderId: currentUserId || "", roomId: roomKey } });
+        void sb.removeChannel(peerCh);
+      }
+sb.removeChannel(ch);
       }
     });
   }
