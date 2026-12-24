@@ -63,6 +63,54 @@ function ChatContent() {
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const [hasRemoteMedia, setHasRemoteMedia] = useState(false);
   const [isCallMinimized, setIsCallMinimized] = useState(false);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [mediaTick, setMediaTick] = useState(0);
+
+  async function switchCamera() {
+    const pc = pcRef.current;
+    const currentStream = localStreamRef.current;
+    if (!pc || !currentStream) return;
+
+    const nextFacing: 'user' | 'environment' =
+      facingMode === 'user' ? 'environment' : 'user';
+
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: nextFacing } },
+        audio: false,
+      });
+      const nextVideoTrack = nextStream.getVideoTracks()[0];
+      if (!nextVideoTrack) return;
+
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) {
+        await sender.replaceTrack(nextVideoTrack);
+      }
+
+      currentStream.getVideoTracks().forEach((t) => t.stop());
+      const audioTracks = currentStream.getAudioTracks();
+      localStreamRef.current = new MediaStream([...audioTracks, nextVideoTrack]);
+      setFacingMode(nextFacing);
+      setMediaTick((n) => n + 1);
+    } catch (err) {
+      console.error('switchCamera failed:', err);
+    }
+  }
+
+  function setSpeakerEnabled(enabled: boolean) {
+    const audioEl = remoteAudioRef.current as
+      | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
+      | null;
+    if (audioEl) {
+      audioEl.muted = !enabled;
+      if (typeof audioEl.setSinkId === 'function') {
+        void audioEl.setSinkId('default').catch(() => {});
+      }
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.muted = !enabled;
+    }
+  }
   const [incomingCall, setIncomingCall] = useState<{
     type: 'audio' | 'video';
     from: string;
@@ -487,6 +535,7 @@ function ChatContent() {
 
       {(incomingCall || (callStatus && callStatus !== 'ended' && callStatus !== 'rejected')) && (
         <CallOverlay
+          key={`call-${mediaTick}`}
           session={{
             id: `rtc-${String(friendId)}`,
             conversationId: String(friendId),
@@ -519,10 +568,16 @@ function ChatContent() {
               t.enabled = !muted;
             });
           }}
+          onToggleSpeaker={(enabled) => {
+            setSpeakerEnabled(enabled);
+          }}
           onToggleCamera={(disabled) => {
             localStreamRef.current?.getVideoTracks().forEach((t) => {
               t.enabled = !disabled;
             });
+          }}
+          onSwitchCamera={() => {
+            void switchCamera();
           }}
         />
       )}
