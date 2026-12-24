@@ -11,7 +11,7 @@ function normalizeSupabaseUrl(rawUrl?: string): string {
 
 import { useCallback, useMemo, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/utils/supabase/client';
 
 
 
@@ -342,7 +342,7 @@ function getSupabaseClient() {
   const url = normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
-  return createClient(url, key);
+  return createClient();
 }
 
 export default function ChatPage() {

@@ -8,7 +8,7 @@ function normalizeSupabaseUrl(rawUrl?: string): string {
 }
 
 import { useEffect, useMemo, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from '@/utils/supabase/client';
 
 type Message = {
   id: string;
@@ -24,17 +24,13 @@ export default function ChatBox() {
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-
   const supabase = useMemo(() => {
-    if (!supabaseUrl || !supabaseAnonKey) return null;
     try {
-      return createClient(supabaseUrl, supabaseAnonKey);
+      return createClient();
     } catch {
       return null;
     }
-  }, [supabaseUrl, supabaseAnonKey]);
+  }, []);
 
   useEffect(() => {
     if (!supabase) return;

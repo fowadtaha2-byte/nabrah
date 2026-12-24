@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from '@/utils/supabase/client';
 
 function normalizeSupabaseUrl(raw?: string | null): string {
   const trimmed = (raw || "").trim().replace(/\/+$/, "");
@@ -14,9 +14,7 @@ function normalizeSupabaseUrl(raw?: string | null): string {
   return `https://${trimmed}`;
 }
 
-const supabaseUrl = normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
-const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
-const supabase = createClient(supabaseUrl, supabaseAnonKey);
+const supabase = createClient();
 
 export default function ResetPasswordPage() {
   const router = useRouter();
