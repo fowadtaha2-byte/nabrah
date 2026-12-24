@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { createClient } from '@/utils/supabase/client';
 
 interface ProfileRow {
@@ -19,7 +19,7 @@ interface FriendRequestRow {
 }
 
 export default function FriendsHub({ currentUserId, onOpenChat }: { currentUserId: string; onOpenChat?: (friendId: string) => void }) {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [query, setQuery] = useState('');
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [requests, setRequests] = useState<FriendRequestRow[]>([]);
@@ -30,6 +30,13 @@ export default function FriendsHub({ currentUserId, onOpenChat }: { currentUserI
     if (!currentUserId) return;
     setLoading(true);
     setMessage(null);
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      setMessage("انتهت جلسة الدخول، يرجى تسجيل الخروج ثم الدخول مجدداً.");
+      setLoading(false);
+      return;
+    }
 
     const [profilesRes, requestsRes] = await Promise.all([
       supabase
@@ -68,6 +75,11 @@ export default function FriendsHub({ currentUserId, onOpenChat }: { currentUserI
 
   const sendRequest = async (receiverId: string) => {
     setMessage(null);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      setMessage("انتهت جلسة الدخول، يرجى تسجيل الخروج ثم الدخول مجدداً.");
+      return;
+    }
     const { error } = await supabase.rpc('send_friend_request', { target_user_id: receiverId });
     if (error) {
       console.error("send_friend_request error:", error);
