@@ -230,28 +230,54 @@ function ChatContent() {
 
   async function sendSignal(action: 'incoming' | 'accepted' | 'rejected' | 'ended', callType: 'audio' | 'video' = 'audio') {
     const sb = supabase;
-    if (!sb) return;
-    if (!currentUserId || !friendId) return;
+    if (!sb || !currentUserId || !friendId) return;
     const room = [currentUserId, friendId].sort().join('-');
-    const ch = sb.channel(`call-${room}`);
-    await ch.subscribe(async (st: string) => {
-      if (st === 'SUBSCRIBED') {
-        await ch.send({ type: 'broadcast', event: 'call-signal', payload: { action, callType, targetUserId: friendId, senderName: 'مستخدم نبرة' } });
-        
-      if (action === "incoming" && friendId) {
-        const roomKey = currentUserId && friendId ? [currentUserId, friendId].sort().join("_") : String(friendId);
-        const peerCh = sb.channel(`call-user-${friendId}`);
-        await peerCh.subscribe();
-        await peerCh.send({ type: "broadcast", event: "call-signal", payload: { action, callType, targetUserId: friendId, senderId: currentUserId || "", roomId: roomKey } });
-        void sb.removeChannel(peerCh);
-      }
-sb.removeChannel(ch);
-      }
-    });
-  }
 
-  
-  
+    const sendOnChannel = (channelName: string, payload: Record<string, unknown>) =>
+      new Promise<void>((resolve) => {
+        const ch = sb.channel(channelName);
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          setTimeout(() => {
+            void sb.removeChannel(ch);
+            resolve();
+          }, 350);
+        };
+        const timer = setTimeout(done, 4000);
+        ch.subscribe(async (status: string) => {
+          if (status === 'SUBSCRIBED') {
+            try {
+              await ch.send({
+                type: 'broadcast',
+                event: 'call-signal',
+                payload,
+              });
+            } catch (err) {
+              console.error('CALL_SIGNAL_SEND_ERROR', err);
+            }
+            done();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            done();
+          }
+        });
+      });
+
+    const basePayload = {
+      action,
+      callType,
+      targetUserId: friendId,
+      senderId: currentUserId,
+      roomId: room,
+    };
+
+    await sendOnChannel(`call-${room}`, basePayload);
+    if (action === 'incoming') {
+      await sendOnChannel(`call-user-${friendId}`, basePayload);
+    }
+  }
   async function startCall(callType: 'audio' | 'video') {
     const sb = supabase;
     if (!sb) return;
