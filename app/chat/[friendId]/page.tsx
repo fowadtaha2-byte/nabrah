@@ -12,6 +12,7 @@ function normalizeSupabaseUrl(rawUrl?: string): string {
 import { useCallback, useMemo, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
+import { CallOverlay } from '@/src/components/CallOverlay';
 
 
 
@@ -61,6 +62,7 @@ function ChatContent() {
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const [hasRemoteMedia, setHasRemoteMedia] = useState(false);
+  const [isCallMinimized, setIsCallMinimized] = useState(false);
   const [incomingCall, setIncomingCall] = useState<{
     type: 'audio' | 'video';
     from: string;
@@ -483,14 +485,46 @@ function ChatContent() {
         </div>
       </header>
 
-      {incomingCall && (
-        <div className="flex items-center justify-between bg-purple-950/90 px-4 py-3 border-b border-purple-700">
-          <span className="text-sm">{incomingCall.type === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'} من {incomingCall.from}</span>
-          <div className="flex gap-2">
-            <button onClick={acceptCall} className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold">قبول</button>
-            <button onClick={endCall} className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-bold">رفض</button>
-          </div>
-        </div>
+      {(incomingCall || (callStatus && callStatus !== 'ended' && callStatus !== 'rejected')) && (
+        <CallOverlay
+          session={{
+            id: `rtc-${String(friendId)}`,
+            conversationId: String(friendId),
+            callerId: incomingCall ? String(friendId) : String(me || ''),
+            callerName: incomingCall?.from || friendName || 'متصل',
+            callerAvatar: friendAvatar || null,
+            kind:
+              incomingCall?.type === 'video' || String(callStatus).includes('فيديو')
+                ? 'video'
+                : 'audio',
+            status: incomingCall ? 'ringing' : 'active',
+          }}
+          currentUserId={String(me || '')}
+          isMinimized={isCallMinimized}
+          onToggleMinimize={() => {
+            setIsCallMinimized((v: boolean) => !v);
+          }}
+          onAccept={() => {
+            setIsCallMinimized(false);
+            void acceptCall();
+          }}
+          onRejectOrEnd={() => {
+            setIsCallMinimized(false);
+            void endCall();
+          }}
+          remoteStream={remoteStreamRef.current}
+          localStream={localStreamRef.current}
+          onToggleMute={(muted) => {
+            localStreamRef.current?.getAudioTracks().forEach((t) => {
+              t.enabled = !muted;
+            });
+          }}
+          onToggleCamera={(disabled) => {
+            localStreamRef.current?.getVideoTracks().forEach((t) => {
+              t.enabled = !disabled;
+            });
+          }}
+        />
       )}
 
       {callStatus && (
