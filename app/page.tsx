@@ -72,6 +72,26 @@ type FriendshipRow = {
   status: "pending" | "accepted" | "blocked";
 };
 
+function normalizeFriendshipRows(rows: unknown[], currentUserId: string): FriendshipRow[] {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((raw, idx) => {
+      const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      const requester = String(r.requester_id ?? r.sender_id ?? r.from_user_id ?? r.user_id ?? "");
+      const addressee = String(r.addressee_id ?? r.receiver_id ?? r.to_user_id ?? r.friend_id ?? currentUserId);
+      const statusRaw = String(r.status ?? "pending");
+      const status: FriendshipRow["status"] =
+        statusRaw === "accepted" || statusRaw === "blocked" ? statusRaw : "pending";
+      return {
+        id: String(r.id ?? `fr-${idx}`),
+        requester_id: requester,
+        addressee_id: addressee,
+        status,
+      };
+    })
+    .filter((item) => Boolean(item.requester_id || item.addressee_id));
+}
+
 function getSupabase() {
   const url = normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -211,15 +231,27 @@ export default function HomePage() {
 
     if (user) {
           const { data: rpcRows, error: rpcErr } = await supabase.rpc("get_my_friend_requests");
-          if (!rpcErr && Array.isArray(rpcRows)) {
-            setFriendships(rpcRows as FriendshipRow[]);
-          } else {
-            const { data: frRows } = await supabase
-              .from("friendships")
-              .select("*")
-              .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`);
-            if (frRows) setFriendships(frRows as FriendshipRow[]);
+          const normalizedRpc = !rpcErr ? normalizeFriendshipRows(rpcRows ?? [], user.id) : [];
+          const { data: frRows } = await supabase
+            .from("friendships")
+            .select("*")
+            .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`);
+          const { data: reqRows } = await supabase
+            .from("friend_requests")
+            .select("*");
+          const merged = [
+            ...normalizedRpc,
+            ...normalizeFriendshipRows(frRows ?? [], user.id),
+            ...normalizeFriendshipRows(reqRows ?? [], user.id),
+          ];
+          const dedup = new Map<string, FriendshipRow>();
+          for (const item of merged) {
+            const key = `${item.requester_id}:${item.addressee_id}:${item.status}`;
+            if (!dedup.has(key) || item.status === "accepted") {
+              dedup.set(key, item);
+            }
           }
+          setFriendships(Array.from(dedup.values()));
         }
 
     setLoading(false);
