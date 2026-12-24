@@ -53,6 +53,14 @@ function ChatContent() {
   const ringtoneRef = useRef<HTMLAudioElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const [callStatus, setCallStatus] = useState<string | null>(null);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const [hasRemoteMedia, setHasRemoteMedia] = useState(false);
   const [incomingCall, setIncomingCall] = useState<{
     type: 'audio' | 'video';
     from: string;
@@ -141,13 +149,16 @@ function ChatContent() {
       callCh = supabase
         .channel(`call-${room}`)
         .on("broadcast", { event: "call-signal" }, ({ payload }) => {
+    void handleRtcSignal((payload || {}) as Record<string, unknown>);
     if (payload?.targetUserId && currentUserId && payload.targetUserId !== currentUserId) return;
           if (payload?.targetUserId !== me) return;
           if (payload.action === 'incoming') {
           setIncomingCall({ type: payload.callType === 'video' ? 'video' : 'audio', from: payload.senderName || 'صديق' });
           startRingtone();
-        } else if (payload.action === 'accepted') setCallStatus(`تم قبول ${payload.callType === 'video' ? 'مكالمة الفيديو' : 'المكالمة الصوتية'}`);
-          else if (payload.action === 'rejected' || payload.action === 'ended') {
+        } else if (payload.action === 'accepted') {
+           setCallStatus(`تم قبول ${payload.callType === 'video' ? 'مكالمة الفيديو' : 'المكالمة الصوتية'}`);
+        void (async () => { const pc = await ensurePeerConnection(payload.callType === "video" ? "video" : "audio"); if (!pc) return; const offer = await pc.createOffer(); await pc.setLocalDescription(offer); await sendRtcPayload({ action: "offer", callType: payload.callType === "video" ? "video" : "audio", targetUserId: friendId, senderId: currentUserId, sdp: offer }); })();
+        }           if (payload.action === 'rejected' || payload.action === 'ended') {
             setCallStatus(payload.action === 'rejected' ? 'تم رفض المكالمة' : null);
             setIncomingCall(null);
           }
@@ -278,6 +289,155 @@ function ChatContent() {
       await sendOnChannel(`call-user-${friendId}`, basePayload);
     }
   }
+  function cleanupMedia() {
+    if (pcRef.current) {
+      pcRef.current.ontrack = null;
+      pcRef.current.onicecandidate = null;
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    remoteStreamRef.current = null;
+    pendingIceRef.current = [];
+    setHasRemoteMedia(false);
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+  }
+
+  async function sendRtcPayload(payload: Record<string, unknown>) {
+    const sb = typeof supabase !== "undefined" ? supabase : null;
+    if (!sb || !currentUserId || !friendId) return;
+    const room = [currentUserId, friendId].sort().join("-");
+    const ch = sb.channel(`call-${room}`);
+    await new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        setTimeout(() => {
+          void sb.removeChannel(ch);
+          resolve();
+        }, 250);
+      };
+      const timer = setTimeout(finish, 3500);
+      ch.subscribe(async (status: string) => {
+        if (status === "SUBSCRIBED") {
+          clearTimeout(timer);
+          try {
+            await ch.send({ type: "broadcast", event: "call-signal", payload });
+          } catch (err) {
+            console.error("RTC_SIGNAL_SEND_ERROR", err);
+          }
+          finish();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          clearTimeout(timer);
+          finish();
+        }
+      });
+    });
+  }
+
+  async function ensurePeerConnection(callType: "audio" | "video"): Promise<RTCPeerConnection | null> {
+    if (pcRef.current) return pcRef.current;
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      setCallStatus("المتصفح لا يدعم الوصول للكاميرا أو الميكروفون");
+      return null;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: callType === "video" ? { facingMode: "user" } : false,
+    });
+    localStreamRef.current = stream;
+    if (localVideoRef.current && callType === "video") {
+      localVideoRef.current.srcObject = stream;
+      void localVideoRef.current.play().catch(() => {});
+    }
+
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+      ],
+    });
+    const remoteStream = new MediaStream();
+    remoteStreamRef.current = remoteStream;
+
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.ontrack = (event) => {
+      event.streams[0]?.getTracks().forEach((track) => remoteStream.addTrack(track));
+      if (!event.streams[0] && event.track) remoteStream.addTrack(event.track);
+      setHasRemoteMedia(true);
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStream;
+        void remoteVideoRef.current.play().catch(() => {});
+      }
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = remoteStream;
+        void remoteAudioRef.current.play().catch(() => {});
+      }
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && currentUserId && friendId) {
+        void sendRtcPayload({
+          action: "ice",
+          callType,
+          targetUserId: friendId,
+          senderId: currentUserId,
+          candidate: event.candidate.toJSON(),
+        });
+      }
+    };
+
+    pcRef.current = pc;
+    return pc;
+  }
+
+  async function handleRtcSignal(payload: Record<string, unknown>) {
+    if (!payload || payload.targetUserId !== currentUserId) return;
+    const action = String(payload.action || "");
+    const callType = payload.callType === "video" ? "video" : "audio";
+
+    if (action === "offer" && payload.sdp) {
+      const pc = await ensurePeerConnection(callType);
+      if (!pc) return;
+      await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit));
+      for (const c of pendingIceRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(c));
+      }
+      pendingIceRef.current = [];
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await sendRtcPayload({
+        action: "answer",
+        callType,
+        targetUserId: friendId,
+        senderId: currentUserId,
+        sdp: answer,
+      });
+    } else if (action === "answer" && payload.sdp && pcRef.current) {
+      await pcRef.current.setRemoteDescription(new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit));
+      for (const c of pendingIceRef.current) {
+        await pcRef.current.addIceCandidate(new RTCIceCandidate(c));
+      }
+      pendingIceRef.current = [];
+    } else if (action === "ice" && payload.candidate) {
+      const cand = payload.candidate as RTCIceCandidateInit;
+      if (pcRef.current && pcRef.current.remoteDescription) {
+        await pcRef.current.addIceCandidate(new RTCIceCandidate(cand));
+      } else {
+        pendingIceRef.current.push(cand);
+      }
+    } else if (action === "rejected" || action === "ended") {
+      cleanupMedia();
+    }
+  }
+
   async function startCall(callType: 'audio' | 'video') {
     const sb = supabase;
     if (!sb) return;
@@ -297,6 +457,7 @@ function ChatContent() {
   }
 
   async function endCall() {
+    cleanupMedia();
     const sb = supabase;
     if (!sb) return;
     stopRingtone();
