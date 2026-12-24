@@ -488,11 +488,39 @@ function ChatContent() {
     }
   }
 
+  async function syncCallsTable(
+    status: 'ringing' | 'active' | 'missed' | 'ended',
+    callType: 'audio' | 'video'
+  ) {
+    const sb = supabase;
+    if (!sb || !currentUserId || !friendId) return;
+    const conversationId = [currentUserId, String(friendId)].sort().join('-');
+    try {
+      if (status === 'ringing') {
+        await sb.from('calls').insert({
+          conversation_id: conversationId,
+          caller_id: currentUserId,
+          kind: callType,
+          status: 'ringing',
+        });
+      } else {
+        await sb
+          .from('calls')
+          .update({ status })
+          .eq('conversation_id', conversationId)
+          .in('status', ['ringing', 'active']);
+      }
+    } catch (err) {
+      console.error('syncCallsTable failed:', err);
+    }
+  }
+
   async function startCall(callType: 'audio' | 'video') {
     const sb = supabase;
     if (!sb) return;
     setCallStatus(callType === 'video' ? 'جاري الاتصال (فيديو)...' : 'جاري الاتصال (صوتي)...');
     await sendSignal('incoming', callType);
+    await syncCallsTable('ringing', callType);
   }
 
   async function acceptCall() {
@@ -504,6 +532,7 @@ function ChatContent() {
     setIncomingCall(null);
     setCallStatus(t === 'video' ? 'مكالمة فيديو نشطة' : 'مكالمة صوتية نشطة');
     await sendSignal('accepted', t);
+    await syncCallsTable('active', t);
   }
 
   async function endCall() {
@@ -515,6 +544,7 @@ function ChatContent() {
     setIncomingCall(null);
     setCallStatus(null);
     await sendSignal(incomingCall ? 'rejected' : 'ended', t);
+    await syncCallsTable(incomingCall ? 'missed' : 'ended', t);
   }
 
   return (
