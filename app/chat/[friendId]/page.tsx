@@ -491,8 +491,8 @@ function ChatContent() {
             id: `rtc-${String(friendId)}`,
             conversationId: String(friendId),
             callerId: incomingCall ? String(friendId) : currentUserId || '',
-            callerName: incomingCall?.from || friend?.full_name || friend?.username || 'متصل',
-            callerAvatar: friend?.avatar_url || null,
+            callerName: incomingCall?.from || friend?.display_name || friend?.email || 'متصل',
+            callerAvatar: null,
             kind:
               incomingCall?.type === 'video' || String(callStatus).includes('فيديو')
                 ? 'video'
