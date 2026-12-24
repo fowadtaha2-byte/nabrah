@@ -105,6 +105,7 @@ export default function HomePage() {
 
   const [tab, setTab] = useState<NavTab | "search">("feed");
   const [showFriendsModal, setShowFriendsModal] = useState(false);
+  const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1111,17 +1112,123 @@ export default function HomePage() {
                   return (
                     <li
                       key={fid}
-                      className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-sm"
+                      className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2.5 text-sm"
                     >
-                      <span className="font-medium">{label}</span>
-                      {prof?.username && (
-                        <span className="text-xs text-white/60">@{prof.username}</span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowFriendsModal(false);
+                          setViewingProfileId(fid);
+                        }}
+                        className="min-w-0 flex-1 text-right hover:opacity-85"
+                      >
+                        <div className="truncate font-medium">{label}</div>
+                        {prof?.username && (
+                          <div className="truncate text-xs text-white/60">@{prof.username}</div>
+                        )}
+                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowFriendsModal(false);
+                            setViewingProfileId(fid);
+                          }}
+                          className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs hover:bg-white/20"
+                        >
+                          الملف
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowFriendsModal(false);
+                            if (typeof router !== "undefined") {
+                              router.push(`/chat/${fid}`);
+                            } else {
+                              window.location.href = `/chat/${fid}`;
+                            }
+                          }}
+                          className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-violet-500"
+                        >
+                          محادثة
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
               </ul>
             )}
+          </div>
+        </div>
+      )}
+
+      {viewingProfileId && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 sm:items-center"
+          onClick={() => setViewingProfileId(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-white/10 bg-[#14111f] p-5 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const prof = profiles[viewingProfileId];
+              const name = prof?.full_name || prof?.username || viewingProfileId;
+              const bio = (prof as { bio?: string | null } | undefined)?.bio;
+              const friendPosts = posts.filter((p) => p.user_id === viewingProfileId);
+              return (
+                <>
+                  <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+                    <div>
+                      <h3 className="text-base font-bold">{name}</h3>
+                      {prof?.username && (
+                        <p className="text-xs text-white/60">@{prof.username}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setViewingProfileId(null)}
+                      className="rounded-lg bg-white/10 px-2.5 py-1 text-xs hover:bg-white/20"
+                    >
+                      إغلاق
+                    </button>
+                  </div>
+                  <p className="mb-4 rounded-xl bg-white/5 p-3 text-xs text-white/80">
+                    {bio && bio.trim().length > 0 ? bio : "لا توجد نبذة تعريفية."}
+                  </p>
+                  <div className="mb-4 text-xs text-white/70">
+                    منشوراته: <span className="font-bold text-white">{friendPosts.length}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = viewingProfileId;
+                        setViewingProfileId(null);
+                        if (typeof router !== "undefined") {
+                          router.push(`/chat/${target}`);
+                        } else {
+                          window.location.href = `/chat/${target}`;
+                        }
+                      }}
+                      className="flex-1 rounded-xl bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+                    >
+                      بدء محادثة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewingProfileId(null);
+                        setShowFriendsModal(true);
+                      }}
+                      className="rounded-xl bg-white/10 px-4 py-2.5 text-sm hover:bg-white/20"
+                    >
+                      الأصدقاء
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
