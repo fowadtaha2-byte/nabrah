@@ -490,16 +490,16 @@ function ChatContent() {
           session={{
             id: `rtc-${String(friendId)}`,
             conversationId: String(friendId),
-            callerId: incomingCall ? String(friendId) : String(me || ''),
-            callerName: incomingCall?.from || friendName || 'متصل',
-            callerAvatar: friendAvatar || null,
+            callerId: incomingCall ? String(friendId) : currentUserId || '',
+            callerName: incomingCall?.from || friend?.full_name || friend?.username || 'متصل',
+            callerAvatar: friend?.avatar_url || null,
             kind:
               incomingCall?.type === 'video' || String(callStatus).includes('فيديو')
                 ? 'video'
                 : 'audio',
             status: incomingCall ? 'ringing' : 'active',
           }}
-          currentUserId={String(me || '')}
+          currentUserId={currentUserId || ''}
           isMinimized={isCallMinimized}
           onToggleMinimize={() => {
             setIsCallMinimized((v: boolean) => !v);
