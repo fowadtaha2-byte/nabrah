@@ -123,7 +123,7 @@ export function ChatCallLayer({
           session={session}
           currentUserId={currentUserId}
           isMinimized={isMinimized}
-          onToggleMinimize={() => setIsMinimized((v) => !v)}
+          onToggleMinimize={() => setIsMinimized((v: boolean) => !v)}
           onAccept={acceptCall}
           onRejectOrEnd={endCall}
           remoteStream={remoteStream}
