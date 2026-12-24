@@ -104,6 +104,7 @@ export default function HomePage() {
   const supabase = useMemo(() => getSupabase(), []);
 
   const [tab, setTab] = useState<NavTab | "search">("feed");
+  const [showFriendsModal, setShowFriendsModal] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -921,7 +922,7 @@ export default function HomePage() {
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)]">المنشورات</p>
                   </div>
-                  <div>
+                  <div role="button" tabIndex={0} onClick={() => setShowFriendsModal(true)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setShowFriendsModal(true); }}>
                     <p className="text-sm font-bold">{acceptedFriendIds.size}</p>
                     <p className="text-[11px] text-[var(--text-muted)]">الأصدقاء</p>
                   </div>
@@ -1080,7 +1081,51 @@ export default function HomePage() {
             </div>
           </section>
         )}
-      </main>
+      
+      {showFriendsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
+          onClick={() => setShowFriendsModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-white/10 bg-[#14111f] p-4 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
+              <h3 className="text-sm font-bold">الأصدقاء ({acceptedFriendIds.size})</h3>
+              <button
+                type="button"
+                onClick={() => setShowFriendsModal(false)}
+                className="rounded-lg bg-white/10 px-2.5 py-1 text-xs hover:bg-white/20"
+              >
+                إغلاق
+              </button>
+            </div>
+            {acceptedFriendIds.size === 0 ? (
+              <p className="py-6 text-center text-xs text-white/60">لا يوجد أصدقاء حتى الآن.</p>
+            ) : (
+              <ul className="max-h-72 space-y-2 overflow-y-auto">
+                {Array.from(acceptedFriendIds).map((fid) => {
+                  const prof = profiles[fid];
+                  const label = prof?.full_name || prof?.username || fid;
+                  return (
+                    <li
+                      key={fid}
+                      className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-sm"
+                    >
+                      <span className="font-medium">{label}</span>
+                      {prof?.username && (
+                        <span className="text-xs text-white/60">@{prof.username}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+</main>
 
       {showStoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
