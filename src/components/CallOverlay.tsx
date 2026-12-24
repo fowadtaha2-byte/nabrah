@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
-import type { CallSession } from '@/hooks/useCallController';
+import type { CallSession } from '../hooks/useCallController';
 
 interface Props {
   session: CallSession;

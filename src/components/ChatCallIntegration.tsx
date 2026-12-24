@@ -2,8 +2,8 @@
 
 import { CallOverlay } from './CallOverlay';
 import { MissedCallBubble } from './MissedCallBubble';
-import { useCallController, type CallKind } from '@/hooks/useCallController';
-import { useIncomingCalls } from '@/hooks/useIncomingCalls';
+import { useCallController, type CallKind } from '../hooks/useCallController';
+import { useIncomingCalls } from '../hooks/useIncomingCalls';
 
 export interface ChatMessageItem {
   id: string;
