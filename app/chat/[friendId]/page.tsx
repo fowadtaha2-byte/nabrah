@@ -497,12 +497,15 @@ function ChatContent() {
     const conversationId = [currentUserId, String(friendId)].sort().join('-');
     try {
       if (status === 'ringing') {
-        await sb.from('calls').insert({
-          conversation_id: conversationId,
-          caller_id: currentUserId,
-          kind: callType,
-          status: 'ringing',
-        });
+        const { error: insertErr } = await sb.from('calls').insert({
+            conversation_id: conversationId,
+            caller_id: currentUserId,
+            callee_id: String(friendId),
+            kind: callType,
+            call_type: callType,
+            status: 'ringing',
+          });
+          if (insertErr) console.error('calls insert error:', insertErr);
       } else {
         await sb
           .from('calls')
