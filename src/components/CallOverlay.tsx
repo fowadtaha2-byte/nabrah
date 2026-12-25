@@ -55,17 +55,30 @@ export function CallOverlay({
 
   const isIncoming = session.callerId !== currentUserId && session.status === 'ringing';
   const isVideoActive = session.kind === 'video' && session.status === 'active';
+  const hasLocalVideo = Boolean(localStream && localStream.getVideoTracks().some((t) => t.readyState === "live" && t.enabled));
 
   useEffect(() => {
-    if (remoteVideoRef.current && remoteStream) {
-      remoteVideoRef.current.srcObject = remoteStream;
-    }
-    if (miniVideoRef.current && remoteStream) {
-      miniVideoRef.current.srcObject = remoteStream;
-    }
-    if (localVideoRef.current && localStream) {
-      localVideoRef.current.srcObject = localStream;
-    }
+    const bindVideo = (
+      el: HTMLVideoElement | null,
+      stream: MediaStream | null | undefined,
+      muted: boolean
+    ) => {
+      if (!el) return;
+      el.muted = muted;
+      el.playsInline = true;
+      if (stream) {
+        if (el.srcObject !== stream) {
+          el.srcObject = stream;
+        }
+        void el.play().catch(() => {});
+      } else if (el.srcObject) {
+        el.srcObject = null;
+      }
+    };
+
+    bindVideo(remoteVideoRef.current, remoteStream, false);
+    bindVideo(miniVideoRef.current, remoteStream, true);
+    bindVideo(localVideoRef.current, localStream, true);
   }, [remoteStream, localStream, isMinimized, session.status]);
 
   useEffect(() => {
