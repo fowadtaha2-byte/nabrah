@@ -1,5 +1,6 @@
 'use client';
 
+import { playCallRingtone, stopCallRingtone, unlockCallAudio } from "@/lib/callAudio";
 function normalizeSupabaseUrl(rawUrl?: string): string {
   const cleaned = (rawUrl ?? "").trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "");
   if (!cleaned) return "";
@@ -266,7 +267,12 @@ function ChatContent() {
     if (!sb) return;
     if (!currentUserId || !friendId || isRecording) return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    }
       const rec = new MediaRecorder(stream);
       chunksRef.current = [];
       setRecordSeconds(0);

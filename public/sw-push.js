@@ -17,7 +17,16 @@ self.addEventListener('push', (event) => {
     data: { url: data.url || '/' },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+        for (const c of list) {
+          c.postMessage({ type: "NABRAH_CALL_RING", title, url: options.data.url });
+        }
+      })
+    ])
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

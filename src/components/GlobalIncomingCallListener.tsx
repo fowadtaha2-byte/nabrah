@@ -1,5 +1,6 @@
 "use client";
 
+import { playCallRingtone, stopCallRingtone, unlockCallAudio } from "@/lib/callAudio";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
@@ -18,7 +19,7 @@ export function GlobalIncomingCallListener() {
   const playTone = () => {
     try {
       if (!ringRef.current) {
-        ringRef.current = new Audio("/sounds/ringtone.wav");
+        ringRef.current = ({ play: playCallRingtone, pause: stopCallRingtone } as unknown as HTMLAudioElement);
         ringRef.current.loop = true;
       }
       ringRef.current.currentTime = 0;
@@ -36,6 +37,16 @@ export function GlobalIncomingCallListener() {
     ringRef.current.currentTime = 0;
   };
 
+  useEffect(() => {
+    unlockCallAudio();
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      const onMsg = (ev: MessageEvent) => {
+        if (ev.data?.type === "NABRAH_CALL_RING") playCallRingtone();
+      };
+      navigator.serviceWorker.addEventListener("message", onMsg);
+      return () => navigator.serviceWorker.removeEventListener("message", onMsg);
+    }
+  }, []);
   useEffect(() => {
     const supabase = createClient();
     if (!supabase) return;

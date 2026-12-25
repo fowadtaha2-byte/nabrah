@@ -81,7 +81,7 @@ export function ChatCallLayer({
   } = useCallController(currentUserId);
 
   const playRing = () => {
-    const audio = new Audio('/sounds/ringtone.mp3');
+    const audio = new Audio('/sounds/ringtone.wav');
     audio.loop = true;
     audio.play().catch(() => {});
   };

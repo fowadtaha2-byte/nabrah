@@ -32,7 +32,7 @@ export function useCallController(currentUserId: string) {
 
   const playRingtone = () => {
     stopRingtone();
-    const audio = new Audio('/sounds/ringtone.mp3');
+    const audio = new Audio('/sounds/ringtone.wav');
     audio.loop = true;
     audio.play().catch(() => {});
     ringAudioRef.current = audio;
