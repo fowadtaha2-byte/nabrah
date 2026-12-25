@@ -118,7 +118,7 @@ function ChatContent() {
   } | null>(null);
   const startRingtone = useCallback(() => {
     try {
-      const audio = ringtoneRef.current ?? new Audio("/sounds/ringtone.mp3");
+      const audio = ringtoneRef.current ?? new Audio("/sounds/ringtone.wav");
       audio.loop = true;
       audio.currentTime = 0;
       ringtoneRef.current = audio;
@@ -416,7 +416,9 @@ function ChatContent() {
       video: callType === "video" ? { facingMode: "user" } : false,
     });
     localStreamRef.current = stream;
-    if (localVideoRef.current && callType === "video") {
+        setMediaTick((n) => n + 1);
+    if (typeof setMediaTick === "function") setMediaTick((n) => n + 1);
+if (localVideoRef.current && callType === "video") {
       localVideoRef.current.srcObject = stream;
       void localVideoRef.current.play().catch(() => {});
     }
@@ -629,6 +631,7 @@ function ChatContent() {
           onToggleCamera={(disabled) => {
             localStreamRef.current?.getVideoTracks().forEach((t) => {
               t.enabled = !disabled;
+                setMediaTick((n) => n + 1);
             });
           }}
           onSwitchCamera={() => {
