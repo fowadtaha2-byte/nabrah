@@ -359,7 +359,7 @@ function ChatContent() {
   }
 
   async function sendRtcPayload(payload: Record<string, unknown>) {
-    const sb = typeof supabase !== "undefined" ? supabase : null;
+    const sb = (typeof supabase !== "undefined" && supabase) ? supabase : createClient();
     if (!sb || !currentUserId || !friendId) return;
     const room = [currentUserId, friendId].sort().join("-");
     const ch = sb.channel(`call-${room}`);
@@ -409,9 +409,16 @@ function ChatContent() {
 
     const pc = new RTCPeerConnection({
       iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-      ],
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      ...(process.env.NEXT_PUBLIC_TURN_URLS
+        ? [{
+            urls: process.env.NEXT_PUBLIC_TURN_URLS.split(",").map((s) => s.trim()).filter(Boolean),
+            username: process.env.NEXT_PUBLIC_TURN_USERNAME || "",
+            credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || "",
+          }]
+        : []),
+    ],
     });
     const remoteStream = new MediaStream();
     remoteStreamRef.current = remoteStream;
@@ -492,7 +499,7 @@ function ChatContent() {
     status: 'ringing' | 'active' | 'missed' | 'ended',
     callType: 'audio' | 'video'
   ) {
-    const sb = supabase;
+    const sb = (typeof supabase !== "undefined" && supabase) ? supabase : createClient();
     if (!sb || !currentUserId || !friendId) return;
     const conversationId = [currentUserId, String(friendId)].sort().join('-');
     try {
