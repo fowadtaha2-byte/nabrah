@@ -1,167 +1,140 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-type FriendRequestRow = {
+type FriendProfile = {
   id: string;
-  sender_id: string;
-  receiver_id: string;
-  status: 'pending' | 'accepted' | 'rejected';
-  created_at: string;
+  username: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
 };
 
 type Props = {
-  supabase: SupabaseClient;
+  supabase?: SupabaseClient;
   currentUserId: string;
+  refreshKey?: number;
+  onSelectProfile?: (profile: FriendProfile) => void;
+  onOpenChat?: (friendId: string) => void;
 };
 
-export default function FriendsManager({ supabase, currentUserId }: Props) {
-  const [targetUserId, setTargetUserId] = useState('');
-  const [incoming, setIncoming] = useState<FriendRequestRow[]>([]);
-  const [friends, setFriends] = useState<string[]>([]);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+export default function FriendsManager({
+  supabase,
+  currentUserId,
+  refreshKey = 0,
+  onSelectProfile,
+  onOpenChat,
+}: Props) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [friends, setFriends] = useState<FriendProfile[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  async function loadData() {
-    const [{ data: reqs }, { data: links }] = await Promise.all([
-      supabase
-        .from('friend_requests')
-        .select('*')
-        .eq('receiver_id', currentUserId)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('friendships')
-        .select('friend_id')
-        .eq('user_id', currentUserId),
-    ]);
+  const loadFriends = useCallback(async () => {
+    if (!supabase || !currentUserId) {
+      setLoading(false);
+      return;
+    }
 
-    setIncoming((reqs as FriendRequestRow[]) ?? []);
-    setFriends((links ?? []).map((r) => r.friend_id as string));
-  }
+    setLoading(true);
+    const { data: links } = await supabase
+      .from('friendships')
+      .select('user_id, friend_id')
+      .or(`user_id.eq.${currentUserId},friend_id.eq.${currentUserId}`);
+
+    const ids = Array.from(
+      new Set(
+        (links ?? [])
+          .map((r) => (r.user_id === currentUserId ? r.friend_id : r.user_id))
+          .filter(Boolean)
+      )
+    );
+
+    if (!ids.length) {
+      setFriends([]);
+      setLoading(false);
+      return;
+    }
+
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('id, username, full_name, avatar_url')
+      .in('id', ids);
+
+    setFriends(profiles ?? []);
+    setLoading(false);
+  }, [supabase, currentUserId]);
 
   useEffect(() => {
-    void loadData();
+    void loadFriends();
+  }, [loadFriends, refreshKey]);
 
-    const channel = supabase
-      .channel(`friends-${currentUserId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'friend_requests' },
-        () => {
-          void loadData();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUserId]);
-
-  async function sendRequest(e: React.FormEvent) {
-    e.preventDefault();
-    const cleanId = targetUserId.trim();
-    if (!cleanId || cleanId === currentUserId) return;
-
-    setLoading(true);
-    setStatusMsg(null);
-    const { error } = await supabase.from('friend_requests').insert({
-      sender_id: currentUserId,
-      receiver_id: cleanId,
-    });
-    setLoading(false);
-
-    if (error) {
-      setStatusMsg(error.message);
+  function handleChat(friendId: string) {
+    if (onOpenChat) {
+      onOpenChat(friendId);
       return;
     }
-
-    setTargetUserId('');
-    setStatusMsg('تم إرسال طلب الصداقة.');
-  }
-
-  async function acceptRequest(reqRow: FriendRequestRow) {
-    setLoading(true);
-    setStatusMsg(null);
-
-    const { error: updErr } = await supabase
-      .from('friend_requests')
-      .update({ status: 'accepted' })
-      .eq('id', reqRow.id);
-
-    if (updErr) {
-      setLoading(false);
-      setStatusMsg(updErr.message);
-      return;
-    }
-
-    const { error: linkErr } = await supabase.from('friendships').upsert([
-      { user_id: currentUserId, friend_id: reqRow.sender_id },
-      { user_id: reqRow.sender_id, friend_id: currentUserId },
-    ]);
-
-    setLoading(false);
-    if (linkErr) {
-      setStatusMsg(linkErr.message);
-      return;
-    }
-
-    setStatusMsg('تم قبول طلب الصداقة.');
-    await loadData();
+    router.push(`/chat/${friendId}`);
   }
 
   return (
-    <div className="space-y-6 rounded-xl border p-4">
-      <form onSubmit={sendRequest} className="flex gap-2">
-        <input
-          value={targetUserId}
-          onChange={(e) => setTargetUserId(e.target.value)}
-          placeholder="أدخل معرّف المستخدم (UUID) لإضافته"
-          className="flex-1 rounded-lg border px-3 py-2 text-sm"
-        />
-        <button
-          type="submit"
-          disabled={loading}
-          className="rounded-lg bg-black px-4 py-2 text-sm text-white disabled:opacity-50"
-        >
-          إضافة صديق
-        </button>
-      </form>
+    <div dir="rtl" className="space-y-3">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between rounded-xl border border-purple-500/40 bg-zinc-900 px-4 py-3 text-white"
+      >
+        <span className="font-semibold">الأصدقاء</span>
+        <span className="rounded-full bg-purple-600 px-2.5 py-0.5 text-xs font-bold">
+          {loading ? '...' : friends.length}
+        </span>
+      </button>
 
-      {statusMsg && <p className="text-sm text-emerald-700">{statusMsg}</p>}
+      {open && (
+        <div className="space-y-2">
+          {friends.length === 0 ? (
+            <p className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-sm text-zinc-400">
+              لا يوجد أصدقاء مضافون بعد.
+            </p>
+          ) : (
+            friends.map((friend) => (
+              <div
+                key={friend.id}
+                className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 p-3"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectProfile?.(friend)}
+                  className="text-right"
+                >
+                  <p className="font-medium text-white">
+                    {friend.full_name || friend.username || 'صديق'}
+                  </p>
+                  <p className="text-xs text-zinc-400">@{friend.username || 'user'}</p>
+                </button>
 
-      <div className="space-y-2">
-        <h3 className="font-semibold">طلبات الصداقة الواردة ({incoming.length})</h3>
-        {incoming.map((r) => (
-          <div key={r.id} className="flex items-center justify-between rounded-lg border p-2">
-            <span className="text-xs break-all">{r.sender_id}</span>
-            <button
-              type="button"
-              onClick={() => void acceptRequest(r)}
-              disabled={loading}
-              className="rounded bg-emerald-600 px-3 py-1 text-xs text-white"
-            >
-              قبول
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="font-semibold">الأصدقاء ({friends.length})</h3>
-        {friends.map((fid) => (
-          <div key={fid} className="flex items-center justify-between rounded-lg border p-2">
-            <span className="text-xs break-all">{fid}</span>
-            <Link href={`/chat/${fid}`} className="rounded bg-blue-600 px-3 py-1 text-xs text-white">
-              مراسلة
-            </Link>
-          </div>
-        ))}
-      </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectProfile?.(friend)}
+                    className="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-200"
+                  >
+                    الملف
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChat(friend.id)}
+                    className="rounded-lg bg-purple-600 px-3 py-1.5 text-xs text-white"
+                  >
+                    مراسلة
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }
