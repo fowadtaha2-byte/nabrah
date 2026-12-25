@@ -44,6 +44,7 @@ export function CallOverlay({
 }: Props) {
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const miniVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -121,6 +122,7 @@ export function CallOverlay({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-[#07030e] text-white select-none">
+      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
       {/* خلفية المكالمة الصوتية البنفسجية المتموجة */}
       {!isVideoActive && (
         <div

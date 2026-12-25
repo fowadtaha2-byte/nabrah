@@ -37,6 +37,7 @@ function ChatContent() {
   const params = useParams<{ friendId: string }>();
   const router = useRouter();
   const friendId = params?.friendId;
+  const incomingCallHandledRef = useRef(false);
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [friend, setFriend] = useState<FriendProfile | null>(null);
@@ -124,6 +125,19 @@ function ChatContent() {
       void audio.play().catch(() => {});
     } catch {}
   }, []);
+
+  useEffect(() => {
+    if (incomingCallHandledRef.current || !friendId || typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const kind = sp.get("incomingCall");
+    if (kind === "audio" || kind === "video") {
+      incomingCallHandledRef.current = true;
+      setIncomingCall({ type: kind, from: String(friendId) });
+      startRingtone();
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [friendId, startRingtone]);
+
 
   const stopRingtone = useCallback(() => {
     try {
@@ -429,6 +443,7 @@ function ChatContent() {
       event.streams[0]?.getTracks().forEach((track) => remoteStream.addTrack(track));
       if (!event.streams[0] && event.track) remoteStream.addTrack(event.track);
       setHasRemoteMedia(true);
+            setMediaTick((n) => n + 1);
       if (remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = remoteStream;
         void remoteVideoRef.current.play().catch(() => {});

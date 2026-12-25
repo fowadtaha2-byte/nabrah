@@ -18,6 +18,7 @@ export const metadata: Metadata = {
   title: 'NABRAH',
   description: 'Real-time messaging, calls, and push notifications',
 };
+import { GlobalIncomingCallListener } from "@/src/components/GlobalIncomingCallListener";
 
 export default function RootLayout({
   children,
@@ -27,6 +28,7 @@ export default function RootLayout({
   return (
     <html lang="ar" dir="rtl" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
+        <GlobalIncomingCallListener />
         <GlobalCallListener />
         <PushRegistrar />
         {children}
