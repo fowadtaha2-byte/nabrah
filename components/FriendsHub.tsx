@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient as createBrowserClient } from '@/utils/supabase/client';
 
 type ProfileRow = {
   id: string;
@@ -26,35 +27,34 @@ type Props = {
 };
 
 export default function FriendsHub({ supabase, currentUserId, onFriendAdded, onOpenChat }: Props) {
+  const sb = supabase ?? createBrowserClient();
   const [search, setSearch] = useState('');
   const [candidates, setCandidates] = useState<ProfileRow[]>([]);
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
-    const sb = supabase;
-    if (!sb) return;
+    const sb = supabase ?? createBrowserClient();
     setError(null);
 
     const [profilesRes, reqRes, linksRes] = await Promise.all([
-      supabase
+      sb
         .from('profiles')
         .select('id, username, full_name, avatar_url, created_at')
         .neq('id', currentUserId)
         .order('created_at', { ascending: false }),
-      supabase
+      sb
         .from('friend_requests')
         .select('id, sender_id, receiver_id, status')
         .or(`sender_id.eq.${currentUserId},receiver_id.eq.${currentUserId}`),
-      supabase
+      sb
         .from('friendships')
         .select('user_id, friend_id')
         .or(`user_id.eq.${currentUserId},friend_id.eq.${currentUserId}`),
     ]);
-
-    if (!supabase) return;
     if (profilesRes.error) {
       setError(profilesRes.error.message);
       return;
@@ -69,6 +69,7 @@ export default function FriendsHub({ supabase, currentUserId, onFriendAdded, onO
     setFriendIds(acceptedSet);
     setRequests(reqRes.data ?? []);
     setCandidates(profilesRes.data ?? []);
+    setLoading(false);
   }, [supabase, currentUserId]);
 
   useEffect(() => {
@@ -76,7 +77,7 @@ export default function FriendsHub({ supabase, currentUserId, onFriendAdded, onO
   }, [loadData]);
 
   async function sendRequest(targetId: string) {
-    const sb = supabase;
+    const sb = supabase ?? createBrowserClient();
     if (!sb) return;
     setBusyId(targetId);
     const { error: insErr } = await sb.from('friend_requests').insert({
@@ -128,6 +129,7 @@ export default function FriendsHub({ supabase, currentUserId, onFriendAdded, onO
         placeholder="ابحث عن حساب جديد..."
         className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white"
       />
+      {loading && <p className="text-sm text-zinc-400">جاري تحميل الحسابات...</p>}
       {error && <p className="text-sm text-red-400">{error}</p>}
 
       {visible.map((profile) => {
