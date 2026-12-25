@@ -116,6 +116,7 @@ export default function HomePage() {
   const [posts, setPosts] = useState<PostRow[]>([]);
   const [stories, setStories] = useState<StoryRow[]>([]);
   const [friendships, setFriendships] = useState<FriendshipRow[]>([]);
+  const [chatPartnerIds, setChatPartnerIds] = useState<string[]>([]);
   const [likesCount, setLikesCount] = useState<Record<string, number>>({});
   const [likedByMe, setLikedByMe] = useState<Record<string, boolean>>({});
   const [commentsByPost, setCommentsByPost] = useState<Record<string, CommentRow[]>>({});
@@ -246,6 +247,18 @@ export default function HomePage() {
             ...normalizeFriendshipRows(frRows ?? [], user.id),
             ...normalizeFriendshipRows(reqRows ?? [], user.id),
           ];
+          const { data: msgRows } = await supabase
+            .from("messages")
+            .select("sender_id, receiver_id, created_at")
+            .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
+            .order("created_at", { ascending: false })
+            .limit(200);
+          const partnerSet = new Set<string>();
+          for (const m of msgRows ?? []) {
+            const other = m.sender_id === user.id ? m.receiver_id : m.sender_id;
+            if (other && other !== user.id) partnerSet.add(other);
+          }
+          setChatPartnerIds(Array.from(partnerSet));
           const dedup = new Map<string, FriendshipRow>();
           for (const item of merged) {
             const key = `${item.requester_id}:${item.addressee_id}:${item.status}`;
@@ -808,8 +821,7 @@ export default function HomePage() {
             <section className="space-y-3">
               <h2 className="text-base font-bold">المحادثات</h2>
               <div className="space-y-2">
-                {allProfiles
-                  .filter((pr) => pr.id !== userId)
+                {(() => { const chatPartnerSet = new Set(chatPartnerIds); return allProfiles.filter((pr) => pr.id !== userId).sort((a, b) => Number(chatPartnerSet.has(b.id)) - Number(chatPartnerSet.has(a.id))); })()
                   .map((pr) => (
                     <button
                       key={pr.id}
