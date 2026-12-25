@@ -90,25 +90,41 @@ export default function FriendsHub({ supabase, currentUserId, onFriendAdded, onO
   }
 
   async function acceptRequest(reqRow: RequestRow) {
-    const sb = supabase;
-    if (!sb) return;
+    const sb = supabase ?? createBrowserClient();
     setBusyId(reqRow.id);
-    await supabase
-      .from('friend_requests')
-      .update({ status: 'accepted' })
-      .eq('id', reqRow.id);
+    setError(null);
 
-    await sb.from('friendships').upsert(
-      [
-        { user_id: currentUserId, friend_id: reqRow.sender_id },
-        { user_id: reqRow.sender_id, friend_id: currentUserId },
-      ],
-      { onConflict: 'user_id,friend_id' }
-    );
+    try {
+      const { error: updErr } = await sb
+        .from("friend_requests")
+        .update({ status: "accepted" })
+        .eq("id", reqRow.id);
 
-    setBusyId(null);
-    onFriendAdded?.();
-    void loadData();
+      if (updErr) {
+        setError(`تعذر قبول الطلب: ${updErr.message}`);
+        return;
+      }
+
+      const { error: insErr } = await sb
+        .from("friendships")
+        .upsert(
+          [
+            { user_id: currentUserId, friend_id: reqRow.sender_id },
+            { user_id: reqRow.sender_id, friend_id: currentUserId },
+          ],
+          { onConflict: "user_id,friend_id" }
+        );
+
+      if (insErr) {
+        setError(`تم القبول لكن تعذر حفظ الصداقة: ${insErr.message}`);
+        return;
+      }
+
+      await loadData();
+      onFriendAdded?.();
+    } finally {
+      setBusyId(null);
+    }
   }
 
   const q = search.trim().toLowerCase();
