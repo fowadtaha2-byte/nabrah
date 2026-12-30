@@ -276,12 +276,13 @@ export default function HomePage() {
     const id = queueMicrotask(() => {
       void loadData();
     });
+
     return () => void id;
   }, [loadData]);
 
   useEffect(() => {
     if (tab === "profile" && userId) {
-      void loadData();
+      queueMicrotask(() => { void loadData(); });
     }
   }, [tab, userId, loadData]);
 
@@ -559,6 +560,31 @@ export default function HomePage() {
     );
   }
 
+
+  async function handleDeletePost(postId: string) {
+    const uid = userId;
+    if (!supabase || !uid) return;
+    const { error } = await supabase
+      .from("posts")
+      .delete()
+      .eq("id", postId)
+      .eq("user_id", uid);
+    if (error) return;
+    setPosts((prev) => prev.filter((item) => item.id !== postId));
+  }
+
+  async function handleDeleteStory(storyId: string) {
+    const uid = userId;
+    if (!supabase || !uid) return;
+    const { error } = await supabase
+      .from("stories")
+      .delete()
+      .eq("id", storyId)
+      .eq("user_id", uid);
+    if (error) return;
+    setStories((prev) => prev.filter((item) => item.id !== storyId));
+  }
+
   return (
     <div className="min-h-dvh bg-[var(--bg-app)] text-[var(--text-main)] pb-24">
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]/90 backdrop-blur-md">
@@ -634,6 +660,8 @@ export default function HomePage() {
                     </span>
                   </button>
                 );
+      {/* زر حذف القصة */}
+      {st.user_id === userId && (<button type="button" onClick={() => handleDeleteStory(st.id)} className="text-xs text-red-400 hover:underline">حذف</button>)}
               })}
             </section>
 
@@ -811,6 +839,8 @@ export default function HomePage() {
                       )}
                     </article>
                   );
+      {/* زر حذف المنشور */}
+      {post.user_id === userId && (<button type="button" onClick={() => handleDeletePost(post.id)} className="text-xs text-red-400 hover:underline">حذف</button>)}
                 })
               )}
             </section>

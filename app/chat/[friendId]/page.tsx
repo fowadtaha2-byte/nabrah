@@ -133,7 +133,7 @@ function ChatContent() {
     const kind = sp.get("incomingCall");
     if (kind === "audio" || kind === "video") {
       incomingCallHandledRef.current = true;
-      setIncomingCall({ type: kind, from: String(friendId) });
+      queueMicrotask(() => { setIncomingCall({ type: kind, from: String(friendId) }); });
       startRingtone();
       window.history.replaceState({}, "", window.location.pathname);
     }
@@ -162,6 +162,19 @@ function ChatContent() {
       window.removeEventListener('pointerdown', unlock);
     };
     window.addEventListener('pointerdown', unlock);
+
+  async function handleDeleteMessage(messageId: string) {
+    const sb = supabase;
+    if (!sb || !currentUserId) return;
+    const { error } = await sb
+      .from("messages")
+      .delete()
+      .eq("id", messageId)
+      .eq("sender_id", currentUserId);
+    if (error) return;
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+  }
+
     return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
@@ -656,9 +669,10 @@ if (localVideoRef.current && callType === "video") {
       <main className="flex-1 space-y-3 overflow-y-auto p-4">
         {messages.map((msg) => {
           const isMine = msg.sender_id === currentUserId;
+      const deleteBtn = isMine ? (<button type="button" onClick={async () => { const client = supabase; if (!client || !currentUserId) return; const { error } = await client.from("messages").delete().eq("id", msg.id).eq("sender_id", currentUserId); if (!error) setMessages((prev) => prev.filter((m) => m.id !== msg.id)); }} className="text-[11px] text-red-400 hover:underline">حذف</button>) : null;
           return (
             <div key={msg.id} className={`flex flex-col max-w-[80%] rounded-2xl p-3 ${isMine ? 'mr-auto bg-purple-600 text-white' : 'ml-auto bg-zinc-800 text-zinc-100'}`}>
-              {msg.content && <p className="text-sm">{msg.content}</p>}
+              {msg.content && <p className="text-sm">{msg.content} {deleteBtn}</p>}
               {msg.audio_url && (
                 <div className="mt-2 space-y-1">
                   <audio controls src={msg.audio_url} className="h-9 w-56 max-w-full" />

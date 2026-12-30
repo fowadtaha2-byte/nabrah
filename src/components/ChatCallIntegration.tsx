@@ -1,9 +1,13 @@
 'use client';
 
+import { useMemo } from 'react';
+
 import { CallOverlay } from './CallOverlay';
 import { MissedCallBubble } from './MissedCallBubble';
 import { useCallController, type CallKind } from '../hooks/useCallController';
 import { useIncomingCalls } from '../hooks/useIncomingCalls';
+import { useWebRtcCall } from '../hooks/useWebRtcCall';
+import { createClient } from '@/utils/supabase/client';
 
 export interface ChatMessageItem {
   id: string;
@@ -100,6 +104,28 @@ export function ChatCallLayer({
     setSession,
     onIncomingRing: playRing,
     onStopRing: stopRing,
+  });
+
+  const supabase = useMemo(() => createClient(), []);
+  const {
+    localStream: rtcLocalStream,
+    remoteStream: rtcRemoteStream,
+    mediaError,
+  } = useWebRtcCall({
+    supabase,
+    call: session
+      ? {
+          id: session.id,
+          caller_id: session.callerId,
+          status: session.status,
+          kind: session.kind,
+        }
+      : null,
+    currentUserId,
+    onRemoteHangup: () => {
+      stopRing();
+      endCall();
+    },
   });
 
   const handleStart = (kind: CallKind) => {
