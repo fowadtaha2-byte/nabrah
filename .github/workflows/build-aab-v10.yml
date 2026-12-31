@@ -56,14 +56,23 @@ jobs:
           mkdir -p android-twa && cd android-twa
           bubblewrap init --manifest="$MANIFEST_URL" --directory=.
           node -e 'const fs=require("fs"),p="twa-manifest.json",m=JSON.parse(fs.readFileSync(p,"utf8"));if(process.env.PACKAGE_ID)m.packageId=process.env.PACKAGE_ID;m.appVersionCode=Number(process.env.VERSION_CODE);m.appVersionName=process.env.VERSION_NAME;m.signingKey.path="../upload-keystore.jks";m.signingKey.alias=process.env.KEY_ALIAS;fs.writeFileSync(p,JSON.stringify(m,null,2)+"\n");'
-          mkdir -p "$HOME/.bubblewrap" "$HOME/Android/Sdk"
-          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "${ANDROID_HOME:-$HOME/Android/Sdk}" > "$HOME/.bubblewrap/config.json"
-          bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="${ANDROID_HOME:-$HOME/Android/Sdk}" || true
-          printf 'n\n%s\n%s\n' "$STORE_PASS" "$KEY_PASS" | bubblewrap build --skipPupdate
+          export BUBBLEWRAP_KEYSTORE_PASSWORD="$STORE_PASS"
+          export BUBBLEWRAP_KEY_PASSWORD="$KEY_PASS"
+          if [ ! -f ./gradlew ]; then
+            bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="${ANDROID_HOME:-$HOME/Android/Sdk}" || true
+            printf 'n\n%s\n%s\n' "$STORE_PASS" "$KEY_PASS" | bubblewrap build --skipPupdate || true
+          fi
+          chmod +x ./gradlew
+          ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/../upload-keystore.jks" \
+            -Pandroid.injected.signing.store.password="$STORE_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+          ls -la app/build/outputs/bundle/release/
 
       - name: Upload AAB to v10-internal release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp android-twa/app-release-bundle.aab nabrah-v10.aab
+          cp android-twa/app/build/outputs/bundle/release/app-release.aab nabrah-v10.aab
           gh release upload v10-internal nabrah-v10.aab --repo fowadtaha2-byte/nabrah --clobber
