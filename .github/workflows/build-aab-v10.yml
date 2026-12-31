@@ -56,20 +56,55 @@ jobs:
           mkdir -p android-twa && cd android-twa
           bubblewrap init --manifest="$MANIFEST_URL" --directory=.
           node -e 'const fs=require("fs"),p="twa-manifest.json",m=JSON.parse(fs.readFileSync(p,"utf8"));if(process.env.PACKAGE_ID)m.packageId=process.env.PACKAGE_ID;m.appVersionCode=Number(process.env.VERSION_CODE);m.appVersionName=process.env.VERSION_NAME;m.signingKey.path="../upload-keystore.jks";m.signingKey.alias=process.env.KEY_ALIAS;fs.writeFileSync(p,JSON.stringify(m,null,2)+"\n");'
-          export BUBBLEWRAP_KEYSTORE_PASSWORD="$STORE_PASS"
-          export BUBBLEWRAP_KEY_PASSWORD="$KEY_PASS"
-          if [ ! -f ./gradlew ]; then
-            bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="${ANDROID_HOME:-$HOME/Android/Sdk}" || true
-            printf 'n\n%s\n%s\n' "$STORE_PASS" "$KEY_PASS" | bubblewrap build --skipPupdate || true
-          fi
-          chmod +x ./gradlew
-          ./gradlew bundleRelease \
-            -Pandroid.injected.signing.store.file="$PWD/../upload-keystore.jks" \
-            -Pandroid.injected.signing.store.password="$STORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
-          ls -la app/build/outputs/bundle/release/
+                    export BUBBLEWRAP_KEYSTORE_PASSWORD="$STORE_PASS"
+                    export BUBBLEWRAP_KEY_PASSWORD="$KEY_PASS"
+                    python3 - <<'PY'
+          import os, pty, select, subprocess, sys
 
+          env = os.environ.copy()
+          cmd = ["bubblewrap", "build", "--skipPupdate"]
+          pid, fd = pty.fork()
+          if pid == 0:
+              os.execvpe(cmd[0], cmd, env)
+
+          buf = b""
+          sent_jdk = False
+          sent_store = False
+          sent_key = False
+          store_pass = (env.get("STORE_PASS") or "").encode()
+          key_pass = (env.get("KEY_PASS") or "").encode()
+
+          while True:
+              r, _, _ = select.select([fd], [], [], 1.0)
+              if fd in r:
+                  try:
+                      data = os.read(fd, 4096)
+                  except OSError:
+                      break
+                  if not data:
+                      break
+                  sys.stdout.buffer.write(data)
+                  sys.stdout.buffer.flush()
+                  buf = (buf + data)[-2048:]
+                  low = buf.lower()
+                  if not sent_jdk and b"install the jdk" in low:
+                      os.write(fd, b"n\n")
+                      sent_jdk = True
+                  elif sent_jdk and not sent_store and (b"keystore password" in low or b"store password" in low):
+                      os.write(fd, store_pass + b"\n")
+                      sent_store = True
+                  elif sent_store and not sent_key and (b"key password" in low or b"alias password" in low):
+                      os.write(fd, key_pass + b"\n")
+                      sent_key = True
+              else:
+                  _, status = os.waitpid(pid, os.WNOHANG)
+                  if status != 0:
+                      break
+
+          _, status = os.waitpid(pid, 0)
+          code = os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else (status >> 8)
+          sys.exit(code)
+          PY
       - name: Upload AAB to v10-internal release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
