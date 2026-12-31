@@ -56,16 +56,14 @@ jobs:
             m.signingKey.alias = process.env.KEY_ALIAS;
             fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");
           '
-                    mkdir -p "$HOME/.bubblewrap"
+          mkdir -p "$HOME/.bubblewrap"
           cat > "$HOME/.bubblewrap/config.json" <<CFG
-          {
-            "jdkPath": "$JAVA_HOME",
-            "androidSdkPath": "$ANDROID_HOME"
-          }
-          CFG
-          printf "%s
-%s
-" "$STORE_PASS" "$KEY_PASS" | bubblewrap build --skipPupdate
+      {
+        "jdkPath": "$JAVA_HOME",
+        "androidSdkPath": "$ANDROID_HOME"
+      }
+      CFG
+          printf "%s\n%s\n" "$STORE_PASS" "$KEY_PASS" | bubblewrap build --skipPupdate
       - name: Upload AAB to v10-internal release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
