@@ -1,6 +1,8 @@
 name: Build Nabrah AAB v10
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       version_code:
