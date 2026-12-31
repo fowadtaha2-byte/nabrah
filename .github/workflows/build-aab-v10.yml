@@ -50,16 +50,13 @@ jobs:
           node -e '
             const fs = require("fs"), p = "twa-manifest.json", m = JSON.parse(fs.readFileSync(p, "utf8"));
             if (process.env.PACKAGE_ID) m.packageId = process.env.PACKAGE_ID;
-            m.appVersionCode = Number("${{ inputs.version_code }}");
-            m.appVersionName = "${{ inputs.version_name }}";
+            m.appVersionCode = Number("${{ inputs.version_code || '10' }}");
+            m.appVersionName = "${{ inputs.version_name || '1.0.10' }}";
             m.signingKey.path = "../upload-keystore.jks";
             m.signingKey.alias = process.env.KEY_ALIAS;
             fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");
           '
-          printf "n
-%s
-%s
-" "$STORE_PASS" "$KEY_PASS" | bubblewrap build --skipPupdate
+          printf "n\n%s\n%s\n" "$STORE_PASS" "$KEY_PASS" | bubblewrap build --skipPupdate
       - name: Upload AAB to v10-internal release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
