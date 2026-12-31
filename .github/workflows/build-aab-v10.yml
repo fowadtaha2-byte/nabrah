@@ -54,7 +54,7 @@ jobs:
             m.signingKey.alias = process.env.KEY_ALIAS;
             fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");
           '
-          printf "%s\n%s\n" "$STORE_PASS" "$KEY_PASS" | bubblewrap build
+          printf "n\n%s\n%s\n" "$STORE_PASS" "$KEY_PASS" | bubblewrap build --jdkPath "$JAVA_HOME_17_X64"
       - name: Upload AAB to v10-internal release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
