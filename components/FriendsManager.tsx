@@ -67,7 +67,12 @@ export default function FriendsManager({
   }, [supabase, currentUserId]);
 
   useEffect(() => {
-    void loadFriends();
+    let active = true;
+    Promise.resolve().then(() => {
+    });
+    return () => {
+      active = false;
+    };
   }, [loadFriends, refreshKey]);
 
   function handleChat(friendId: string) {

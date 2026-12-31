@@ -99,6 +99,21 @@ function getSupabase() {
   return createClient();
 }
 
+
+function formatPostTimeHours(iso?: string | null) {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return String(iso);
+  const diffSec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 1) return "الآن";
+  if (mins < 60) return `منذ ${mins} د`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `منذ ${hours} س`;
+  const days = Math.floor(hours / 24);
+  return `منذ ${days} ي`;
+}
+
 export default function HomePage() {
   const router = useRouter();
   const supabase = useMemo(() => getSupabase(), []);
@@ -110,6 +125,11 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  // POST_MENU_EDIT_DELETE
+  const [openMenuPostId, setOpenMenuPostId] = useState<string | number | null>(null);
+  const [editingPostId, setEditingPostId] = useState<string | number | null>(null);
+  const [openPostMenuId, setOpenPostMenuId] = useState<string | null>(null);
+  const [editingContent, setEditingContent] = useState<string>('');
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
@@ -388,7 +408,8 @@ export default function HomePage() {
       .single();
     setPosting(false);
     if (err) {
-      setError(err.message);
+      console.error("[STORY_INSERT_ERR]", err);
+          setError(err.message);
       return;
     }
     if (data) {
@@ -525,6 +546,10 @@ export default function HomePage() {
   }, [friendships, userId]);
 
   if (loading) {
+  console.log('AUTH_CHECK', { userId, postUserIds: posts.slice(0, 5).map((item) => item.user_id) });
+  if (typeof window !== 'undefined') console.log('POST_OWNER_DEBUG', { userId, sample: posts.slice(0, 3).map((x) => ({ id: x.id, user_id: x.user_id, match: String(x.user_id) === String(userId) })) });
+
+
     return (
       <main className="min-h-dvh flex flex-col items-center justify-center gap-4 bg-[radial-gradient(circle_at_top,#3b1675_0%,#09080f_65%)] text-white">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-700 text-3xl font-black shadow-lg shadow-purple-800/40">
@@ -535,31 +560,6 @@ export default function HomePage() {
       </main>
     );
   }
-
-  if (!userId) {
-    return (
-      <main className="min-h-dvh flex items-center justify-center px-4 bg-[radial-gradient(circle_at_top,#3b1675_0%,#09080f_65%)] text-white">
-        <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#14121d]/90 p-6 text-center space-y-5 shadow-2xl">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-700 text-3xl font-black">
-            N
-          </div>
-          <div className="space-y-1">
-            <h1 className="text-xl font-bold">نبرة</h1>
-            <p className="text-xs text-[#9c96b3]">تواصل .. أصدقاء .. مجتمع أفضل</p>
-          </div>
-          {error && <p className="text-xs text-red-300">{error}</p>}
-          <button
-            type="button"
-            onClick={() => router.push("/login")}
-            className="w-full rounded-2xl bg-gradient-to-r from-purple-600 to-violet-700 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-900/40"
-          >
-            تسجيل الدخول / إنشاء حساب
-          </button>
-        </div>
-      </main>
-    );
-  }
-
 
   async function handleDeletePost(postId: string) {
     const uid = userId;
@@ -583,6 +583,53 @@ export default function HomePage() {
       .eq("user_id", uid);
     if (error) return;
     setStories((prev) => prev.filter((item) => item.id !== storyId));
+  }
+
+  async function handleSaveEditPost(postId: string | number) {
+    const trimmed = editingContent.trim();
+    if (!trimmed || !supabase || !userId) return;
+    const { error } = await supabase
+      .from('posts')
+      .update({ content: trimmed })
+      .eq('id', postId)
+      .eq('user_id', userId);
+    if (error) {
+      console.error('[POST_UPDATE_ERR]', error);
+      return;
+    }
+    setPosts((prev) =>
+      prev.map((item: any) => (item.id === postId ? { ...item, content: trimmed } : item))
+    );
+    setEditingPostId(null);
+    setEditingContent('');
+  }
+
+
+  if (!userId) {
+    return (
+      <main className="min-h-dvh flex items-center justify-center px-4 bg-[radial-gradient(circle_at_top,#3b1675_0%,#09080f_65%)] text-white">
+        <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#14121d]/90 p-6 text-center space-y-5 shadow-2xl">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-700 text-3xl font-black">
+            N
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-xl font-bold">نبرة</h1>
+            <p className="text-xs text-[#9c96b3]">تواصل .. أصدقاء .. مجتمع أفضل</p>
+          </div>
+          {error && <p className="text-xs text-red-300">{error}</p>}
+          <button
+            type="button"
+            onClick={() => router.push("/login")}
+            className="w-full rounded-2xl bg-gradient-to-r from-purple-600 to-violet-700 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-900/40"
+          >
+            تسجيل الدخول / إنشاء حساب
+          </button>
+        </div>
+      </main>
+    );
+
+
+
   }
 
   return (
@@ -669,7 +716,8 @@ export default function HomePage() {
               onSubmit={handleCreatePost}
               className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 space-y-2.5"
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
                 {myProfile?.avatar_url ? (
                   <img
                     src={myProfile.avatar_url}
@@ -730,6 +778,7 @@ export default function HomePage() {
                   className="w-full max-h-48 rounded-xl object-cover border border-[var(--border-subtle)]"
                 />
               )}
+          </div>
             </form>
 
             <section className="space-y-3">
@@ -761,11 +810,76 @@ export default function HomePage() {
                         <div>
                           <p className="text-sm font-semibold">{author?.full_name || "عضو نبرة"}</p>
                           <p className="text-[11px] text-[var(--text-muted)]">
-                            {new Date(post.created_at).toLocaleDateString("ar-SA")}
+                            {formatPostTimeHours(post.created_at)}
                           </p>
-                        </div>
+                        
+                {String((post as any).user_id) === String(userId || '') && (
+                  <div className="relative z-30">
+                    <button
+                      type="button"
+                      aria-label="خيارات المنشور"
+                      onClick={() => setOpenMenuPostId((prev) => (prev === post.id ? null : post.id))}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white"
+                    >
+                      ⋯
+                    </button>
+                    {openMenuPostId === post.id && (
+                      <div className="absolute left-0 top-9 w-36 rounded-xl border border-white/15 bg-zinc-900 py-1 text-sm text-white shadow-xl">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuPostId(null);
+                            setEditingPostId(post.id);
+                            setEditingContent(String((post as any).content ?? ''));
+                          }}
+                          className="block w-full px-3 py-2 text-right hover:bg-white/10"
+                        >
+                          تعديل المنشور
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuPostId(null);
+                            void handleDeletePost(post.id);
+                          }}
+                          className="block w-full px-3 py-2 text-right text-red-400 hover:bg-white/10"
+                        >
+                          حذف المنشور
+                        </button>
                       </div>
-                      {post.content && <p className="text-sm leading-relaxed">{post.content}</p>}
+                    )}
+                  </div>
+                )}
+              </div>
+                      </div>
+                      {editingPostId === post.id ? (
+                <div className="space-y-2 rounded-xl border border-purple-500/40 bg-zinc-950/80 p-2.5">
+                  <textarea
+                    value={editingContent}
+                    onChange={(e) => setEditingContent(e.target.value)}
+                    rows={3}
+                    className="w-full rounded-lg border border-white/15 bg-zinc-900 p-2 text-sm text-white"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { setEditingPostId(null); setEditingContent(''); }}
+                      className="rounded-lg bg-zinc-800 px-3 py-1 text-xs text-zinc-300"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { void handleSaveEditPost(post.id); }}
+                      className="rounded-lg bg-purple-600 px-3 py-1 text-xs text-white"
+                    >
+                      حفظ التعديل
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                post.content && <p className="text-sm leading-relaxed">{post.content}</p>
+              )}
                       {post.image_url && (
                         <img
                           src={post.image_url}
@@ -840,7 +954,43 @@ export default function HomePage() {
                     </article>
                   );
       {/* زر حذف المنشور */}
-      {post.user_id === userId && (<button type="button" onClick={() => handleDeletePost(post.id)} className="text-xs text-red-400 hover:underline">حذف</button>)}
+      {String(post.user_id) === String(userId) && (
+  <div className="relative">
+    <button
+      type="button"
+      aria-label="خيارات المنشور"
+      onClick={() => setOpenPostMenuId((cur) => (cur === post.id ? null : post.id))}
+      className="rounded-lg px-2 py-1 text-sm text-zinc-300 hover:bg-white/10"
+    >
+      ⋯
+    </button>
+    {openPostMenuId === post.id && (
+      <div className="absolute left-0 top-8 z-20 w-32 rounded-xl border border-white/15 bg-[#141024] py-1 shadow-xl">
+        <button
+          type="button"
+          onClick={() => {
+            setOpenPostMenuId(null);
+            setEditingPostId(post.id);
+            setEditingContent(post.content ?? "");
+          }}
+          className="block w-full px-3 py-2 text-right text-xs text-violet-300 hover:bg-white/10"
+        >
+          تعديل
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenPostMenuId(null);
+            void handleDeletePost(post.id);
+          }}
+          className="block w-full px-3 py-2 text-right text-xs text-red-400 hover:bg-white/10"
+        >
+          حذف
+        </button>
+      </div>
+    )}
+  </div>
+)}
                 })
               )}
             </section>
@@ -1297,16 +1447,25 @@ export default function HomePage() {
                 accept="image/*"
                 className="hidden"
                 onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
+                const f = e.target.files?.[0];
+                if (!f) return;
+                setError(null);
+                try {
                   const url = await uploadToMediaBucket(f);
                   if (url) setStoryUrl(url);
-                }}
+                } catch (err: any) {
+                  console.error("[STORY_UPLOAD_ERR]", err);
+                  setError(err?.message || "فشل رفع صورة القصة.");
+                } finally {
+                  e.target.value = "";
+                }
+              }}
               />
             </label>
             {storyUrl && (
               <img src={storyUrl} alt="قصة" className="w-full max-h-48 rounded-xl object-cover" />
             )}
+                {error && <p data-story-error className="mt-2 text-xs text-red-400">{error}</p>}
             <input
               type="text"
               value={storyCaption}
@@ -1344,4 +1503,5 @@ export default function HomePage() {
       <BottomNav active={tab} onChange={setTab} />
     </div>
   );
+
 }

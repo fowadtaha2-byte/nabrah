@@ -41,6 +41,21 @@ function ChatContent() {
   const incomingCallHandledRef = useRef(false);
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  useEffect(() => {
+    const sb = supabase;
+    if (!sb) return;
+    let active = true;
+    const { data: sub } = sb.auth.onAuthStateChange((_ev, session) => {
+      if (!active) return;
+      const uid = session?.user?.id ?? null;
+      setCurrentUserId(uid);
+      if (uid) setChatError(null);
+    });
+    return () => {
+      active = false;
+      sub?.subscription?.unsubscribe();
+    };
+  }, []);
   const [friend, setFriend] = useState<FriendProfile | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
@@ -66,14 +81,36 @@ function ChatContent() {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
+  const [remoteStreamState, setRemoteStreamState] = useState<MediaStream | null>(null);
+  const [remoteAnswered, setRemoteAnswered] = useState<boolean>(false);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const [hasRemoteMedia, setHasRemoteMedia] = useState(false);
   const [isCallMinimized, setIsCallMinimized] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [mediaTick, setMediaTick] = useState(0);
+
+  // SYNC_CALL_MEDIA_REFS
+  useEffect(() => {
+    const remoteEl = remoteVideoRef.current;
+    const remoteSrc = (typeof remoteStreamState !== 'undefined' && remoteStreamState) || remoteStreamRef?.current || null;
+    if (remoteEl && remoteSrc && remoteEl.srcObject !== remoteSrc) {
+      remoteEl.srcObject = remoteSrc;
+      void remoteEl.play().catch(() => {});
+    }
+    const audioEl = remoteAudioRef?.current;
+    if (audioEl && remoteSrc && audioEl.srcObject !== remoteSrc) {
+      audioEl.srcObject = remoteSrc;
+      void audioEl.play().catch(() => {});
+    }
+    const localEl = localVideoRef.current;
+    const localSrc = (typeof localStreamRef !== 'undefined' && localStreamRef?.current) || null;
+    if (localEl && localSrc && localEl.srcObject !== localSrc) {
+      localEl.srcObject = localSrc;
+      void localEl.play().catch(() => {});
+    }
+  }, [callStatus, mediaTick, remoteStreamState]);
 
   async function switchCamera() {
     const pc = pcRef.current;
@@ -201,7 +238,11 @@ function ChatContent() {
       const sb = supabase;
     if (!sb) return;
     const { data: authData } = await sb.auth.getUser();
-      const me = authData.user?.id ?? null;
+      let me = authData.user?.id ?? null;
+      if (!me) {
+        const { data: sessData } = await sb.auth.getSession();
+        me = sessData?.session?.user?.id ?? null;
+      }
       if (!active || !me) return;
       setCurrentUserId(me);
 
@@ -241,21 +282,32 @@ function ChatContent() {
           startRingtone();
         } else if (payload.action === 'accepted') {
            setCallStatus(`تم قبول ${payload.callType === 'video' ? 'مكالمة الفيديو' : 'المكالمة الصوتية'}`);
-        void (async () => { const pc = await ensurePeerConnection(payload.callType === "video" ? "video" : "audio"); if (!pc) return; const offer = await pc.createOffer(); await pc.setLocalDescription(offer); await sendRtcPayload({ action: "offer", callType: payload.callType === "video" ? "video" : "audio", targetUserId: friendId, senderId: currentUserId, sdp: offer }); })();
-        }           if (payload.action === 'rejected' || payload.action === 'ended') {
-            setCallStatus(payload.action === 'rejected' ? 'تم رفض المكالمة' : null);
-            setIncomingCall(null);
-          }
-        })
-        .subscribe();
-    }
-
-    init();
-    return () => {
-      active = false;
-      if (dbCh) void supabase?.removeChannel(dbCh);
-      if (callCh) void supabase?.removeChannel(callCh);
-    };
+      void (async () => {
+        const pc = pcRef.current;
+        if (!pc) return;
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await sendRtcPayload({
+          action: 'offer',
+          callType: payload.callType === 'video' ? 'video' : 'audio',
+          targetUserId: friendId,
+          senderId: currentUserId,
+          sdp: offer,
+        });
+      })();
+      if (payload.action === 'rejected' || payload.action === 'ended') {
+        setCallStatus('idle');
+        setCallStatus('idle');
+      }
+      }
+      return () => {
+      }
+    })
+    .subscribe();
+  return () => {
+    if (callCh) void supabase?.removeChannel(callCh);
+  };
+  }
   }, [friendId]);
 
   useEffect(() => {
@@ -433,28 +485,52 @@ function ChatContent() {
 
 
   async function sendTextMessage(e: React.FormEvent) {
-    const sb = supabase;
-    if (!sb) return;
-    e.preventDefault();
-    if (!currentUserId || !friendId || !text.trim() || sending) return;
-    setSending(true);
-    const body = text.trim();
-    setText('');
-    const { data, error } = await sb!
+  e.preventDefault?.();
+  const sb = supabase;
+  if (!sb) {
+    console.warn('[MSG_SEND_BLOCKED] supabase is null');
+    setChatError('تعذر الاتصال بقاعدة البيانات');
+    return;
+  }
+  if (!currentUserId || !friendId) {
+    console.warn('[MSG_SEND_BLOCKED] missing ids', { currentUserId, friendId });
+    setChatError('تعذر تحديد هوية المرسل أو المستلم');
+    return;
+  }
+  const body = text.trim();
+  if (!body || sending) return;
+
+  setSending(true);
+  setText('');
+  try {
+    const { data, error } = await sb
       .from('messages')
       .insert({ sender_id: currentUserId, receiver_id: friendId, content: body })
-      .select().single()
+      .select()
+      .single();
     if (error) {
       console.error('MSG_INSERT_ERROR', error);
       setChatError(error.message || 'تعذر إرسال الرسالة');
       setText(body);
-    } else if (data) {
-      setMessages((prev) => prev.some((m) => m.id === (data as unknown as Message).id) ? prev : [...prev, data as unknown as Message]);
+      return;
     }
+    if (data) {
+      setMessages((prev) =>
+        prev.some((m) => m.id === (data as unknown as Message).id)
+          ? prev
+          : [...prev, data as unknown as Message]
+      );
+    }
+  } catch (err) {
+    console.error('MSG_SEND_EXCEPTION', err);
+    setChatError('حدث خطأ غير متوقع أثناء الإرسال');
+    setText(body);
+  } finally {
     setSending(false);
   }
+}
 
-  async function startRecording() {
+async function startRecording() {
     const sb = supabase;
     if (!sb) return;
     if (!currentUserId || !friendId || isRecording) return;
@@ -655,6 +731,7 @@ const { data: urlData } = sb!.storage.from('voice-messages').getPublicUrl(path);
       localStreamRef.current = null;
     }
     remoteStreamRef.current = null;
+      setRemoteStreamState(null);
     pendingIceRef.current = [];
     setHasRemoteMedia(false);
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
@@ -728,6 +805,7 @@ if (localVideoRef.current && callType === "video") {
     });
     const remoteStream = new MediaStream();
     remoteStreamRef.current = remoteStream;
+        setRemoteStreamState(remoteStream);
 
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
@@ -805,7 +883,8 @@ if (localVideoRef.current && callType === "video") {
   async function syncCallsTable(
     status: 'ringing' | 'active' | 'missed' | 'ended',
     callType: 'audio' | 'video'
-  ) {
+ 
+      ) {
     const sb = (typeof supabase !== "undefined" && supabase) ? supabase : createClient();
     if (!sb || !currentUserId || !friendId) return;
     const conversationId = [currentUserId, String(friendId)].sort().join('-');
@@ -909,7 +988,7 @@ if (localVideoRef.current && callType === "video") {
             setIsCallMinimized(false);
             void endCall();
           }}
-          remoteStream={remoteStreamRef.current}
+          remoteStream={remoteStreamState ?? remoteStreamRef.current}
           localStream={localStreamRef.current}
           onToggleMute={(muted) => {
             localStreamRef.current?.getAudioTracks().forEach((t) => {
@@ -1105,3 +1184,4 @@ return (
     </Suspense>
   );
 }
+

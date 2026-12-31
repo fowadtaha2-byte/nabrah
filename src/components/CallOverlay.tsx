@@ -82,15 +82,23 @@ export function CallOverlay({
   }, [remoteStream, localStream, isMinimized, session.status]);
 
   useEffect(() => {
-    if (session.status !== 'active') {
-      setElapsedSeconds(0);
-      return;
+    const hasRemoteMedia = Boolean(
+      remoteStream &&
+      remoteStream.getTracks().some((t) => t.readyState === 'live')
+    );
+    const isAnswered =
+      session.status === 'active' &&
+      (hasRemoteMedia || (session as { answered?: boolean }).answered === true);
+
+    if (!isAnswered) {
+      const resetId = window.setTimeout(() => setElapsedSeconds(0), 0);
+      return () => window.clearTimeout(resetId);
     }
     const timer = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [session.status]);
+  }, [session.status, remoteStream]);
 
   const handleSpeakerClick = () => {
     const next = !speakerOn;

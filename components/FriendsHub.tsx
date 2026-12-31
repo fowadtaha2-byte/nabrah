@@ -73,7 +73,12 @@ export default function FriendsHub({ supabase, currentUserId, onFriendAdded, onO
   }, [supabase, currentUserId]);
 
   useEffect(() => {
-    void loadData();
+    let active = true;
+    Promise.resolve().then(() => {
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   async function sendRequest(targetId: string) {
